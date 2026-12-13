@@ -17,8 +17,8 @@ Access is granted as a lease ("30 minutes or 5 operations, whichever limit is re
 - Review pending access requests.
 - Approve or reject access requests, with the ability to adjust approved duration, permissions, and usage limits.
 - Monitor active and historical leases.
-- Manually revoke active leases immediately.
-- View immutable audit logs.
+- Manually revoke leases and block subsequent admissions.
+- View the application audit log.
 - Monitor access statistics and analytics.
 
 ### 2.2 Developer (`DEVELOPER`)
@@ -66,12 +66,9 @@ These resources are application-owned MongoDB records accessed strictly through 
 - `CANCELLED`: Cancelled by the requesting developer while still `PENDING`.
 
 ### 5.2 Effective Lease States
-- `ACTIVE`: Not revoked, `now < expiresAt`, and `usedCount < maxUsage`.
-- `EXPIRED`: Not revoked, and `now >= expiresAt`.
-- `EXHAUSTED`: Not revoked, `now < expiresAt`, and `usedCount >= maxUsage`.
-- `REVOKED`: Explicitly revoked by an administrator (`revokedAt != null`).
+Precedence runs from `REVOKED` through `EXPIRED`, `EXHAUSTED`, `SCHEDULED`, `UNAVAILABLE`, then `ACTIVE`. A lease is scheduled if its start time is still in the future. A missing or inactive resource or an empty overlap with the current permission policy makes a lease unavailable. Active lease dates and quota are fixed at approval.
 
-Effective state is **computed on the server** at evaluation time. An expired or exhausted lease is never accepted merely because a stored status field has not yet been updated by a background job.
+The backend computes state for lease displays and dashboard counts. Protected requests also check the permission specific to the route.
 
 ### 5.3 Usage Admission Definition
 Usage is defined as **an authorized operation admitted by the access enforcement engine**. When a protected request passes authentication, ownership, permission, revocation, expiry, and quota checks, `usedCount` is atomically incremented before executing the resource read/update. This prevents concurrent requests from exceeding `maxUsage`. Operations that are already in flight at the moment of revocation or expiry are not guaranteed to be mid-flight cancelled.

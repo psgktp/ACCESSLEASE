@@ -98,7 +98,8 @@ Captures developer requests for temporary access and admin review decisions. Kep
 | `reviewedBy` | `ObjectId` | No | Ref: `User` (null until reviewed) |
 | `reviewedAt` | `Date` | No | Set on approval/rejection |
 | `reviewNote` | `String` | No | Trimmed, `maxlength: 500` |
-| `leaseId` | `ObjectId` | No | Ref: `AccessLease` (set when `APPROVED`) |
+| pprovedTerms | Object | No | Fixed permissions, durationMinutes, and maxUsage set on approval. Nullable in older records. |
+| leaseId | ObjectId | No | Ref: AccessLease. Populated once the lease exists. |
 | `createdAt` | `Date` | Auto | Mongoose timestamp |
 | `updatedAt` | `Date` | Auto | Mongoose timestamp |
 
@@ -121,6 +122,7 @@ Captures developer requests for temporary access and admin review decisions. Kep
   "reviewedBy": "675c10000000000000000002",
   "reviewedAt": "2026-12-13T10:15:00.000Z",
   "reviewNote": "Approved for 30m / 5 operations.",
+  "approvedTerms": {"permissions": ["READ"], "durationMinutes": 30, "maxUsage": 5},
   "leaseId": "675c40000000000000000020",
   "createdAt": "2026-12-13T10:12:00.000Z",
   "updatedAt": "2026-12-13T10:15:00.000Z"
@@ -131,7 +133,7 @@ Captures developer requests for temporary access and admin review decisions. Kep
 
 ## 4. `accessleases`
 
-Granted temporary access capability. Effective state (`ACTIVE`, `EXPIRED`, `EXHAUSTED`, `REVOKED`) is computed dynamically by the server.
+Granted temporary access capability. Effective state (`ACTIVE`, `EXPIRED`, `EXHAUSTED`, `REVOKED`, `SCHEDULED`, `UNAVAILABLE`) is computed dynamically by the server.
 
 | Field | Type | Required | References / Validation |
 |---|---|---|---|
@@ -183,7 +185,7 @@ Granted temporary access capability. Effective state (`ACTIVE`, `EXPIRED`, `EXHA
 
 ## 5. `auditlogs`
 
-Append-only security event log. Never stores passwords, tokens, or secrets.
+The API exposes a read-only security event log. Event writers supply selected metadata and omit passwords, tokens, and protected payloads.
 
 | Field | Type | Required | References / Validation |
 |---|---|---|---|
@@ -249,21 +251,27 @@ Application-owned demonstration records backing `System Logs`, `Operational Repo
 - `{ resourceId: 1, recordKey: 1 }` (`unique: true`)
 - `{ resourceKey: 1, updatedAt: -1 }`
 
-**Example Document**:
+The configuration examples use the shape of the seeded `runtime-settings` record.
+
 ```json
 {
-  "_id": "675c60000000000000000101",
-  "resourceId": "675c20000000000000000003",
   "resourceKey": "app-config",
-  "recordKey": "maintenance-mode",
-  "title": "Maintenance Mode Flag",
+  "recordKey": "runtime-settings",
+  "title": "Core Runtime Operational Settings",
   "payload": {
-    "enabled": false,
-    "bannerMessage": "Scheduled maintenance window Sunday 02:00 UTC"
+    "applicationName": "AccessLease Demo Service",
+    "maintenanceMode": false,
+    "logLevel": "INFO",
+    "maxRequestLimit": 120,
+    "applicationVersion": "1.0.0-demo"
   },
-  "updatedBy": "675c10000000000000000001",
-  "version": 2,
-  "createdAt": "2026-12-13T09:00:00.000Z",
-  "updatedAt": "2026-12-13T10:22:00.000Z"
+  "updatedBy": null,
+  "version": 1
 }
 ```
+
+## 7. Phase 3 schema and indexing
+
+`AccessRequest.approvedTerms` is the only new stored field. A successful compare-and-update records it alongside the review time and reviewer. A retry computes the same start and expiry from the saved review time and duration. The existing unique `AccessLease.requestId` index gates lease upserts and is initialized before the HTTP server starts. Existing indexes remain in use. Operational records and leases are retained after expiry or revocation.
+
+The usage update matches the owned lease by ID, checks revocation and permission alongside an expression for its time window and quota, and increments `usedCount` while setting `lastUsedAt` and `updatedAt` with MongoDB's `$$NOW`.

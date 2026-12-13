@@ -1,80 +1,43 @@
 # AccessLease — Security Design
 
-## 1. Threat Model & Trust Boundaries
+## 1. Authentication and roles
 
-The frontend is an **untrusted client**. The backend never trusts:
-- User identity, role, or ownership supplied in request bodies or query parameters.
-- Client-side clocks for lease expiry.
-- Client-side operation counters or permission flags.
-- Stored/cached lease status strings without re-evaluating server-side time and quota.
+Public registration assigns the developer role and rejects an explicit role. New passwords must fit inside bcrypt's 72 UTF-8 byte input limit so the hash covers the whole password. Older hashes are checked using the existing bcrypt login behavior. Password hashes are excluded from user responses. Registration and login are rate-limited.
 
-## 2. Authentication & Session Security
+`authenticate` verifies the JWT with HS256, requires an expiry and an ObjectId subject, and loads the current user from MongoDB. Account activation and role are read from that user record. `requireRole('ADMIN')` guards review and revocation. The service also rejects approval of a reviewer's own request. Private record queries include the developer's owner ID in the database filter.
 
-- **Password Hashing**: `bcryptjs` with a cost factor (salt rounds) of `10`–`12`. Plaintext passwords are never stored, logged, or returned in API responses (`select: false` on `passwordHash`).
-- **JWT Authentication**:
-  - Signed with `HS256` using `JWT_SECRET` from environment variables (minimum 32 random characters in production).
-  - Short-lived expiration (`JWT_EXPIRES_IN`, default `1h`).
-  - Payload contains minimal claims: `sub` (`userId`) and `role`.
-  - Middleware re-fetches or validates user active status from MongoDB so deactivated accounts cannot continue using old tokens.
-- **Rate Limiting**:
-  - Auth endpoints (`/api/v1/auth/login`, `/api/v1/auth/register`) protected with `express-rate-limit` to mitigate brute-force and credential stuffing attacks.
+## 2. Approval on standalone MongoDB
 
-## 3. Authorization & Privilege Separation
+Approving, rejecting, and cancelling use an atomic update conditioned on `PENDING`. The approval writes fixed terms and review time in that same update. The lease insert is an upsert keyed by the unique request ID. The upsert sets fields only on insert, and a concurrent duplicate-key result is followed by a lookup. A separate update links the approved request to that lease. Tests inject failures at both the insert and link steps.
 
-- **Role-Based Access Control (RBAC)**:
-  - `requireRole('ADMIN')` protects user listing, request approval/rejection, lease revocation, audit log viewing, and system-wide analytics.
-  - `requireRole('DEVELOPER')` (or authenticated user) governs request submission and personal views.
-- **Ownership Verification**:
-  - Developers can only view/cancel their own requests and view/use their own leases.
-  - Protected resource operations verify `lease.userId === req.user._id`.
-- **Self-Approval Prevention**:
-  - Even if an account holds `ADMIN` privileges, the approval service explicitly rejects any attempt where `request.userId.equals(reviewerId)` (`403 FORBIDDEN`).
-- **Resource-Specific & Permission-Specific Enforcement**:
-  - Requested operation (`READ` or `UPDATE`) must be included in **both** `lease.permissions` and `resource.allowedPermissions`.
+An approval can become visible before its lease exists. An authenticated administrator can retry the approval with matching terms or an empty body. If the lease exists but the link is missing, the lease can authorize its owner and a retry repairs the link. Because the grant window starts at the original review time, a delayed recovery can produce an already-expired lease. An inconsistent historical approval with neither a lease nor recorded terms cannot be reconstructed automatically.
 
-## 4. Atomic Lease Enforcement
+## 3. Protected operation admission
 
-To prevent race conditions (e.g., two parallel requests both seeing `usedCount = 4` when `maxUsage = 5`):
+Routes bind the resource key and required permission. The middleware verifies the selector and then looks up the active resource and its current permissions. `consumeUsage` matches the selected lease, owner, resource, and required permission against the same document. It checks `revokedAt: null` and combines these comparisons in one MongoDB `$expr`:
 
 ```js
-const now = new Date();
-const admittedLease = await AccessLease.findOneAndUpdate(
-  {
-    _id: leaseId,
-    userId: req.user._id,
-    resourceId: resource._id,
-    revokedAt: null,
-    expiresAt: { $gt: now },
-    permissions: requiredPermission,
-    $expr: { $lt: ['$usedCount', '$maxUsage'] },
-  },
-  {
-    $inc: { usedCount: 1 },
-    $set: { lastUsedAt: now },
-  },
-  { new: true }
-);
+{ $and: [
+  { $lte: ['$startsAt', '$$NOW'] },
+  { $gt: ['$expiresAt', '$$NOW'] },
+  { $lt: ['$usedCount', '$maxUsage'] },
+] }
 ```
 
-- Because MongoDB executes single-document `findOneAndUpdate` atomically, at most `maxUsage` concurrent requests can ever be admitted.
-- If `admittedLease` is `null`, the backend performs a read-only diagnostic lookup to log the exact denial reason (`REVOKED`, `EXPIRED`, `EXHAUSTED`, `PERMISSION_DENIED`, `OWNERSHIP_MISMATCH`, or `NOT_FOUND`) and returns `403` or `404`.
+The matching update adds one to `usedCount` and stamps `lastUsedAt` and `updatedAt` with the database clock. Time is inclusive at the start and exclusive at expiry. A diagnostic lookup after a failed match only examines a lease owned by the caller for that resource. It provides the current observed denial reason and never admits a request. Unknown, cross-owner, and cross-resource selectors receive the same error. Administrators also need an owned lease to use protected content.
 
-## 5. Input Validation, CORS & Error Handling
+An operation spends quota when admitted. The configuration patch validates known fields before admission and writes explicit dotted paths against its scoped record. Later failures, such as a missing content record, leave quota spent. Responses report the quota at admission, so the latest value during concurrent traffic comes from the lease details endpoint.
 
-- **Input Validation**: All request bodies, route params (ObjectId format), and query filters are validated before reaching controllers. Unknown fields are ignored/stripped.
-- **CORS**: Restricted to `config.corsOrigin` (`http://localhost:5173` in development) rather than wildcard `*`.
-- **Centralized Error Handling**: Operational errors return structured JSON `{ success: false, error: { code, message } }`. Stack traces are never exposed in production.
+## 4. Revocation and resource policy
 
-## 6. Audit Logging Without Secrets
+Revocation writes the administrator, time, and reason onto the lease with a conditional update. Revocation and admission serialize on the lease document. Admissions committed before revocation may finish, and subsequent admission updates fail even if a request began earlier.
 
-Every security-relevant action writes an `AuditLog` entry:
-- Login success / failure (records email/IP, never password or token).
-- Access request created / cancelled / approved / rejected.
-- Lease revoked.
-- Protected resource operation admitted or denied (with denial reason).
+A resource deactivation or permission removal blocks an operation whose policy read sees the change. An admission already past that read can spend quota using its earlier policy snapshot. Approval also validates against the resource policy snapshot read just before the decision. A concurrent policy edit can race that decision, and the protected endpoint still checks current policy on each admission. Duration and usage caps affect later decisions and existing leases retain their stored grants. Re-enabling a resource or permission can make an otherwise valid lease usable again.
 
-Secrets (`password`, `passwordHash`, `JWT_SECRET`, `Authorization` headers) are strictly excluded from `AuditLog.metadata` and server logs via recursive key sanitization in `auditService.js`.
+## 5. Audit, errors, and limits
 
-### Audit-Write Failure Handling
-- `recordAuditEvent()` catches persistence errors, logs a structured diagnostic message to `stderr` (`[AuditLog] Failed to record audit event`), and returns `null` rather than throwing internal database errors to the client or crashing the primary request.
-- Audit records are append-only in the API surface: no `PATCH`, `PUT`, or `DELETE` endpoints are exposed for `auditlogs`. (Note: MongoDB collection-level permissions in local dev do not enforce cryptographic immutability.)
+Audits record lifecycle changes, admissions, denials, and completion or failure of admitted operations. Authenticated denial records use the caller ID and stable reason codes. Wrong-owner lease IDs and request bodies are excluded. Exhaustion appears as a denial with `LEASE_EXHAUSTED`. Audits omit passwords, JWTs, authorization headers, protected payloads, and free-text workflow notes. The metadata sanitizer strips known credential keys, and callers supply bounded fields constructed on the server.
+
+The audit API is read-only. Administrators can query all events and developers can query events attributed to their own account. Writes are best effort. A persistence error emits an event type and error class to standard error and the primary operation continues. A crash can leave an event absent, and later approval retries repair state without backfilling audit history. Dashboard admission counts come from lease counters and denial counts reflect the events successfully recorded. Audit and dashboard reads can observe changes between queries.
+
+The API rejects invalid primitives and unexpected fields in the Phase 3 workflow. Server failures return a generic error body and server diagnostics omit the raw error object and MongoDB connection string. The three protected resource keys are wired explicitly. Catalog metadata for a new key does not create a content API. Direct write access to MongoDB is outside the application authorization boundary.

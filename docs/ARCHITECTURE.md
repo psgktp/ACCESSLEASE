@@ -21,6 +21,7 @@ Routes (src/routes/)
   ├── Auth Middleware (JWT verification -> req.user)
   ├── Role Middleware (requireRole('ADMIN' | 'DEVELOPER'))
   ├── Validator Middleware (request body/param validation)
+  ├── Lease Middleware (protected routes only)
   │
   ▼
 Controllers (src/controllers/) — HTTP orchestration & response formatting
@@ -45,7 +46,7 @@ MongoDB (accesslease database)
    - `AccessRequest` captures intent, justification, and approval/rejection history.
    - `AccessLease` captures the granted, enforceable capability (`expiresAt`, `maxUsage`, `usedCount`, `permissions`, `revokedAt`).
 3. **Server-Computed Effective Lease State**:
-   - Every protected resource operation evaluates `revokedAt === null`, `expiresAt > new Date()`, and `usedCount < maxUsage` inside a single atomic MongoDB `findOneAndUpdate` query.
+   - A shared lease aggregation computes management and dashboard states. Protected operations check current resource policy and use one conditional lease update for admission and consumption.
 4. **Consistent API Envelope**:
    - All responses use `{ success: true, message, data, meta? }` or `{ success: false, error: { code, message, details? } }`.
 5. **Centralized Error Handling**:
@@ -66,3 +67,11 @@ frontend/src/
 ```
 
 In development, Vite runs on `http://localhost:5173` and proxies `/api` or targets `VITE_API_BASE_URL` (`http://localhost:5000/api/v1`) with explicit CORS allowance on the backend.
+
+## 4. Phase 3 request and operation ordering
+
+`requestService.js` uses a conditional update that records the winning approval, rejection, or cancellation on a pending request. Approval stores its final terms and review time in that update. The lease upsert keys on the existing unique `requestId`, uses insert-only fields, and links the persisted lease back to the approved request. Retrying approval completes the same grant after an interrupted lease write or link.
+
+`protectedRoutes.js` binds each operation to a resource key and permission. Express authenticates first and validates configuration input before the `requireLease` middleware. That middleware reads current resource policy, then uses `consumeUsage` to update the selected lease. The operation touches only the matching fictional resource content. Audits distinguish admission, denial, and downstream outcome. These steps span separate MongoDB documents and can be interrupted between writes.
+
+`dashboardService.js` derives role-scoped metrics from users, resources, requests, leases, and audits. It reuses the lease listing aggregation for effective state. Usage counts come from the lease documents so a missed audit write cannot erase spent operations.

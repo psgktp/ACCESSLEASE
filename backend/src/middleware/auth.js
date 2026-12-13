@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import config from '../config/env.js';
 import User from '../models/User.js';
 import { AppError } from '../utils/appError.js';
@@ -30,7 +31,8 @@ export async function authenticate(req, _res, next) {
       throw new AppError(401, 'INVALID_TOKEN', 'Invalid authentication token');
     }
 
-    if (!decoded || typeof decoded.sub !== 'string') {
+    if (!decoded || typeof decoded.sub !== 'string' ||
+        !mongoose.isObjectIdOrHexString(decoded.sub) || !Number.isSafeInteger(decoded.exp)) {
       throw new AppError(401, 'INVALID_TOKEN', 'Invalid authentication token');
     }
 

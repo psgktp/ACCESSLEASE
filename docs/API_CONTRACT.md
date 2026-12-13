@@ -60,7 +60,7 @@ Base URL: `/api/v1`
 ### `POST /api/v1/auth/register`
 - **Auth**: Public (rate-limited)
 - **Body**: `{ "name": "Aarav Nair", "email": "aarav@example.com", "password": "StrongPassword123!" }`
-- **Note**: Role is always assigned server-side as `DEVELOPER`; client-supplied `role` is ignored.
+- **Note**: The server assigns `DEVELOPER`. A client-supplied `role` returns `403 FORBIDDEN`. New passwords must contain at least eight characters and fit within 72 UTF-8 bytes.
 - **201 Created**: `{ "success": true, "message": "User registered", "data": { "user": { "id", "name", "email", "role" }, "token": "<jwt>" } }`
 - **400 / 409 / 429**: Validation error, duplicate email, or rate limit exceeded.
 
@@ -122,110 +122,157 @@ Base URL: `/api/v1`
 
 ---
 
-## 5. Access Requests
+## 5. Access requests
 
-### `POST /api/v1/requests`
-- **Auth**: Bearer JWT (`DEVELOPER`, `ADMIN`)
-- **Body**:
+All paths below are relative to `/api/v1` and require a Bearer JWT. Request, lease, and audit lists default to `page=1&limit=20`. The maximum page is 10,000 and the maximum limit is 100. List responses return an array in `data` with `meta.page`, `meta.limit`, and `meta.total`. Results are newest first. Send identifiers as 24-character hex strings. Unknown fields and filters on these endpoints return `400`.
+
+| Method and path | Access and behavior | Success |
+|---|---|---|
+| `POST /requests` | Any authenticated user. The requester is taken from the JWT session. | `201`, request with `PENDING` status |
+| `GET /requests` | Developers see their own requests. Admins see all. Filters include `status` and `resourceId`, plus `userId` for admins. | `200`, paginated requests |
+| `GET /requests/:id` | Owner or admin. | `200`, request details |
+| `PATCH /requests/:id/cancel` | Owner only. Send no body or `{}`. | `200`, request with `CANCELLED` status |
+| `POST /requests/:id/approve` | Admin only, with self-approval prohibited. | `200`, `data.request` and `data.lease` |
+| `POST /requests/:id/reject` | Admin only. Send `{"reviewNote":"Insufficient justification."}`. | `200`, request with `REJECTED` status |
+
+Example submission body:
+
 ```json
 {
   "resourceId": "675c20000000000000000003",
-  "requestedPermissions": ["READ"],
+  "requestedPermissions": ["READ", "UPDATE"],
   "requestedDurationMinutes": 30,
   "requestedMaxUsage": 5,
-  "reason": "Need read access to verify maintenance mode configuration."
+  "reason": "Verify the fictional runtime configuration before release."
 }
 ```
-- **201 Created**: Created `AccessRequest` (`status: "PENDING"`).
-- **400 Bad Request / 404 Not Found**
 
-### `GET /api/v1/requests`
-- **Auth**: Bearer JWT
-- **Behavior**: `ADMIN` sees all requests (filterable by `status`, `userId`, `resourceId`); `DEVELOPER` sees only their own requests.
-- **200 OK**: Paginated list of requests.
+Example approval body:
 
-### `PATCH /api/v1/requests/:id/cancel`
-- **Auth**: Bearer JWT (Owner only)
-- **200 OK**: Updates `PENDING` request to `CANCELLED`.
-- **403 Forbidden / 409 Conflict** (if not `PENDING`).
-
-### `POST /api/v1/requests/:id/approve`
-- **Auth**: Bearer JWT | **Role**: `ADMIN` (Self-approval strictly forbidden -> `403`)
-- **Body** (optional overrides):
 ```json
 {
   "approvedPermissions": ["READ"],
-  "approvedDurationMinutes": 30,
-  "approvedMaxUsage": 5,
-  "reviewNote": "Approved for read-only inspection."
+  "approvedDurationMinutes": 15,
+  "approvedMaxUsage": 3,
+  "reviewNote": "Approved for read-only verification."
 }
 ```
-- **200 OK**: `{ "success": true, "message": "Request approved and lease granted", "data": { "request": {}, "lease": {} } }`
-- **400 / 403 / 404 / 409**
 
-### `POST /api/v1/requests/:id/reject`
-- **Auth**: Bearer JWT | **Role**: `ADMIN`
-- **Body**: `{ "reviewNote": "Insufficient justification." }`
-- **200 OK**: Request marked `REJECTED`.
-- **400 / 403 / 404 / 409**
+Omitted approval fields default to the request terms until a decision is recorded. Permissions must be a nonempty array of distinct `READ` or `UPDATE` values. Duration and usage must be positive JSON integers within both the request, where applicable, and the active resource policy. Reasons must have 10–500 trimmed characters. Review notes have a 500-character maximum and are required for rejection.
 
----
+Request records use `_id`, `userId`, `resourceId`, the submitted fields, `status`, `reviewedBy`, `reviewedAt`, `reviewNote`, `approvedTerms`, `leaseId`, and timestamps. `approvedTerms` contains `permissions`, `durationMinutes`, and `maxUsage`. An approved request can temporarily have a null `leaseId`. An administrator can retry with an empty body or the same explicit terms. A retry returns the same lease and preserves its expiry, usage, and revocation. A retry with different terms returns `409 REQUEST_CONFLICT`. A different terminal decision also returns `409`. A private record outside the caller's scope appears as `404 NOT_FOUND`.
 
-## 6. Access Leases
+## 6. Access leases
 
-### `GET /api/v1/leases`
-- **Auth**: Bearer JWT
-- **Query**: `?effectiveState=ACTIVE|EXPIRED|EXHAUSTED|REVOKED&resourceId=...`
-- **Behavior**: `ADMIN` sees all leases; `DEVELOPER` sees only their own leases. Each returned lease includes server-computed `effectiveState`, `remainingSeconds`, and `remainingUsage`.
-- **200 OK**
+| Method and path | Access and behavior |
+|---|---|
+| `GET /leases` | Developers see their own leases. Admins see all and may filter by `userId`. Both may filter by `resourceId`. |
+| `GET /leases/:id` | Owner or admin. A missing or out-of-scope lease returns `404`. |
+| `POST /leases/:id/revoke` | Admin only. Send `{"reason":"Verification complete."}` with 1–500 trimmed characters. A repeated revocation returns `409 LEASE_ALREADY_REVOKED`. |
 
-### `GET /api/v1/leases/:id`
-- **Auth**: Bearer JWT (`ADMIN` or lease owner)
-- **200 OK** / **403** / **404**
+Use `effectiveState=ACTIVE` for active leases or `history=true` for revoked, expired, and exhausted leases. Any one effective state can be used as a filter. Precedence is `REVOKED`, `EXPIRED`, `EXHAUSTED`, `SCHEDULED`, `UNAVAILABLE`, then `ACTIVE`. An unavailable lease has a missing or inactive resource or has no permissions left in the resource policy.
 
-### `POST /api/v1/leases/:id/revoke`
-- **Auth**: Bearer JWT | **Role**: `ADMIN`
-- **Body**: `{ "reason": "Incident resolved early; revoking access." }`
-- **200 OK**: Sets `revokedAt`, `revokedBy`, `revocationReason`.
-- **400 / 403 / 404 / 409** (already revoked).
+Example lease response excerpt:
 
----
+```json
+{
+  "_id": "675c40000000000000000020",
+  "resourceId": "675c20000000000000000003",
+  "resource": {
+    "id": "675c20000000000000000003",
+    "key": "app-config",
+    "name": "Application Configuration",
+    "isActive": true,
+    "allowedPermissions": ["READ", "UPDATE"]
+  },
+  "permissions": ["READ"],
+  "startsAt": "2026-12-13T10:15:00.000Z",
+  "expiresAt": "2026-12-13T10:30:00.000Z",
+  "maxUsage": 3,
+  "usedCount": 1,
+  "remainingUsage": 2,
+  "remainingSeconds": 600,
+  "effectiveState": "ACTIVE",
+  "revokedAt": null,
+  "revokedBy": null,
+  "revocationReason": null
+}
+```
 
-## 7. Protected Resource Operations (Enforcement Engine)
+Responses also include request, owner, and granting administrator IDs, timestamps, and `lastUsedAt`. Remaining seconds and usage describe the remaining time and quota even when another condition blocks access.
 
-### `GET /api/v1/protected/:resourceKey/records`
-- **Auth**: Bearer JWT (Lease owner)
-- **Headers**: `x-lease-id: <leaseId>` (or query `?leaseId=<leaseId>`)
-- **Enforcement**: Verifies lease ownership, `revokedAt === null`, `expiresAt > now`, `READ` permission, and atomically increments `usedCount` (`usedCount < maxUsage`).
-- **200 OK**: Returns `resourcecontents` records + updated lease quota (`remainingUsage`, `expiresAt`).
-- **403 Forbidden**: `LEASE_EXPIRED`, `LEASE_EXHAUSTED`, `LEASE_REVOKED`, `PERMISSION_DENIED`, or `OWNERSHIP_MISMATCH`.
-- **404 Not Found**: Unknown resource or lease.
+## 7. Protected resource operations
 
-### `PATCH /api/v1/protected/app-config/records/:recordKey`
-- **Auth**: Bearer JWT (Lease owner)
-- **Headers**: `x-lease-id: <leaseId>`
-- **Body**: `{ "payload": { "enabled": true, "bannerMessage": "Maintenance active" } }`
-- **Enforcement**: Same atomic lease check requiring `UPDATE` permission.
-- **200 OK**: Updated `resourcecontents` record + updated lease quota.
-- **400 / 403 / 404**
+| Method and path | Server-required permission | Result in `data` |
+|---|---|---|
+| `GET /protected/system-logs` | `READ` | `records` and `lease` |
+| `GET /protected/operational-reports` | `READ` | `records` and `lease` |
+| `GET /protected/app-config` | `READ` | `records` and `lease` |
+| `PATCH /protected/app-config` | `UPDATE` | `record` and `lease` |
 
----
+Send the selected lease through `x-lease-id`. The existing contract also permits `?leaseId=<id>`. If both are supplied they must identify the same lease. Every role must use its own lease. Each read of a record set consumes one operation. `HEAD` returns `405` without consuming a use.
 
-## 8. Audit Logs
+Example configuration update body:
 
-### `GET /api/v1/audit-logs`
-- **Auth**: Bearer JWT | **Role**: `ADMIN`
-- **Query**: `?action=...&outcome=SUCCESS|DENIED|FAILURE&actorId=...&page=1&limit=50`
-- **200 OK**: Paginated audit log entries.
-- **401 / 403**
+```json
+{
+  "recordKey": "runtime-settings",
+  "payload": {
+    "maintenanceMode": true,
+    "logLevel": "WARN",
+    "maxRequestLimit": 150
+  }
+}
+```
 
----
+Omit `recordKey` to update `runtime-settings`. The other supported key is `feature-flags`. Both permit boolean `maintenanceMode`, `logLevel` in `DEBUG|INFO|WARN|ERROR`, and integer `maxRequestLimit` from 1 to 10,000. Only `feature-flags` permits boolean `enableStrictAuditView`. A patch updates the supplied fields, increments `version`, and sets `updatedBy` and `updatedAt`.
 
-## 9. Dashboard & Analytics
+Example response excerpt:
 
-### `GET /api/v1/dashboard/stats`
-- **Auth**: Bearer JWT
-- **Behavior**:
-  - `ADMIN`: Global counts (`activeLeases`, `pendingRequests`, `totalUsers`, `deniedAttempts24h`, `usageByResource`).
-  - `DEVELOPER`: Personal counts (`myActiveLeases`, `myPendingRequests`, `myTotalOperations`, `myDeniedAttempts`).
-- **200 OK**
+```json
+{
+  "success": true,
+  "message": "OK",
+  "data": {
+    "records": [{
+      "recordKey": "report-q4-reliability",
+      "title": "Q4 Platform Reliability Summary",
+      "payload": {"status": "PUBLISHED"},
+      "version": 1
+    }],
+    "lease": {
+      "id": "675c40000000000000000020",
+      "remainingUsage": 2,
+      "expiresAt": "2026-12-13T10:30:00.000Z"
+    }
+  }
+}
+```
+
+The returned quota is the snapshot immediately after that request's admission. Configuration validation runs before admission. If the admitted operation later fails, including when a known configuration record is missing, its usage remains spent.
+
+| Status | Machine-readable code and meaning |
+|---|---|
+| `400` | `VALIDATION_ERROR` for an invalid configuration body |
+| `401` | `UNAUTHORIZED`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, or `ACCOUNT_INACTIVE` |
+| `403` | `LEASE_REQUIRED` when no ID is provided |
+| `403` | `INVALID_LEASE` for invalid or conflicting IDs, unknown leases, wrong owners, or wrong resources |
+| `403` | `RESOURCE_UNAVAILABLE` for a missing or inactive resource |
+| `403` | `PERMISSION_DENIED`, `LEASE_NOT_STARTED`, `LEASE_EXPIRED`, `LEASE_REVOKED`, or `LEASE_EXHAUSTED` |
+| `404` | `NOT_FOUND` for an unknown route or a missing configuration record after admission |
+| `500` | `INTERNAL_ERROR` for an unexpected server error |
+
+## 8. Audit logs
+
+`GET /audit-logs` returns a paginated list. Administrators see all recorded events. Developers see only events attributed to their own authenticated account or targeted to that account by the authentication service's failed-login audit. Events performed by another authenticated actor, including an admin approving a developer's request, appear in the administrator feed. Developers can see the decision and grant through their own request and lease APIs.
+
+Filters include `action`, `outcome=SUCCESS|DENIED|FAILURE`, `resourceId`, and `leaseId`. Administrators can also use `actorId`. For example, `GET /audit-logs?action=RESOURCE_ACCESS_DENIED&limit=20` returns matching denials. An exhausted lease denial has `reason: "LEASE_EXHAUSTED"`.
+
+## 9. Dashboard
+
+`GET /dashboard/stats` uses the caller's database-backed role.
+
+- Admin data includes `totalUsers`, `activeResources`, `pendingRequests`, `activeLeases`, `expiredLeases`, `exhaustedLeases`, `revokedLeases`, `scheduledLeases`, `unavailableLeases`, `admittedOperations`, `deniedAttempts`, `deniedAttempts24h`, `usageByResource`, and `recentActivity`.
+- Developer data includes `availableResources`, `myPendingRequests`, `myActiveLeases`, `myRemainingOperations` across active personal leases, `myTotalOperations`, `myDeniedAttempts`, and `personalAccessHistory`.
+
+Admission totals come from lease counters. Denial counts and activity come from recorded audit events. `usageByResource` contains up to 100 objects with `resourceId` and `admittedOperations`. Activity arrays contain up to 10 entries. Use the catalog to retrieve resource metadata.

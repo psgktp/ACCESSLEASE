@@ -91,6 +91,15 @@ describe('Authentication API (Phase 2)', () => {
     assert.equal(userInDb, null);
   });
 
+  it('rejects UTF-8 passwords beyond the bcrypt input boundary', async () => {
+    const password = 'é'.repeat(36);
+    const identity = { name: 'Boundary User', email: 'boundary@example.com' };
+    const long = await request(app).post('/api/v1/auth/register').send({ ...identity, password: password + 'x' });
+    assert.equal(long.status, 400);
+    const allowed = await request(app).post('/api/v1/auth/register').send({ ...identity, password });
+    assert.equal(allowed.status, 201);
+  });
+
   it('logs in successfully, rejects wrong password & nonexistent account, and audits without secrets', async () => {
     await request(app).post('/api/v1/auth/register').send({
       name: 'Maya Patel',

@@ -23,9 +23,9 @@ function sanitizeMetadata(value) {
     return value.map(sanitizeMetadata);
   }
 
-  const sanitized = {};
+  const sanitized = Object.create(null);
   for (const [key, val] of Object.entries(value)) {
-    if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+    if (SENSITIVE_KEYS.has(key.toLowerCase()) || ['__proto__', 'constructor', 'prototype'].includes(key)) {
       continue;
     }
     sanitized[key] = sanitizeMetadata(val);
@@ -68,8 +68,12 @@ export async function recordAuditEvent({
     console.error('[AuditLog] Failed to record audit event:', {
       action,
       outcome,
-      error: err.message,
+      errorType: err.name,
     });
     return null;
   }
+}
+
+export function auditActor(req) {
+  return { actorId: req.user?._id, actorRole: req.user?.role, ipAddress: req.ip };
 }

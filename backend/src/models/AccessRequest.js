@@ -72,6 +72,18 @@ const accessRequestSchema = new mongoose.Schema(
       maxlength: [500, 'reviewNote must not exceed 500 characters'],
       default: null,
     },
+    approvedTerms: {
+      type: new mongoose.Schema({
+        permissions: {
+          type: [String],
+          required: true,
+          validate: (value) => value.length > 0 && value.every((entry) => RESOURCE_PERMISSIONS.includes(entry)),
+        },
+        durationMinutes: { type: Number, required: true, min: 1, max: 1440, validate: Number.isInteger },
+        maxUsage: { type: Number, required: true, min: 1, max: 1000, validate: Number.isInteger },
+      }, { _id: false }),
+      default: null,
+    },
     leaseId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'AccessLease',

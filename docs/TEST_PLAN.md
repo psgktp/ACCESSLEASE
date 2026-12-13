@@ -1,46 +1,32 @@
 # AccessLease — Test Plan
 
-## 1. Testing Stack
+## Test execution and data isolation
 
-- **Runner**: Node.js native test runner (`node --test`)
-- **HTTP Assertions**: `supertest` against `backend/src/app.js`
-- **Database**: Dedicated local test database (`accesslease_test`) or isolated test collections cleaned between suites (never modifying unrelated databases).
+Run `npm run test:backend` with standalone MongoDB listening on loopback port 27017 and `npm run build:frontend` from the repository root. The Node.js test runner uses Supertest for HTTP assertions against the Express app. Database suites each receive an `accesslease_test_<suite>_<random>` database. Cleanup verifies its exact assigned name, host, and port before clearing collections or dropping that database. Fixtures control lease timestamps and do not wait for real expiration.
 
-## 2. Phase-by-Phase Test Coverage
+## Regression coverage
 
-### Phase 1 (Foundation)
-- `GET /api/v1/health` returns structured envelope with `status: "UP" | "DEGRADED"` and database status.
-- Unknown route returns `404` with `{ success: false, error: { code: "NOT_FOUND" } }`.
-- Frontend `npm run build` compiles cleanly with Vite.
+- `health.test.js` covers service health reporting and unknown routes.
+- `auth.test.js` covers registration, duplicate email, role injection, bcrypt's UTF-8 input boundary, login and audit metadata, and missing, invalid, expired, and inactive-account JWTs.
+- `rbac.test.js` covers administrator-only user management and account status restrictions.
+- `resources.test.js` covers resource validation, administrator management, developer visibility, and exclusion of protected content from catalog responses.
+- `database.test.js` covers the idempotent seed, unique lease request ID, lease schema validation, and audit metadata sanitization.
 
-### Phase 2 (Authentication, RBAC, Resources & Database — Implemented & Passing)
-- `backend/tests/auth.test.js`: Developer registration, duplicate email (`409`), invalid email/password (`400`), admin role injection attempt (`403`), login success/failure/nonexistent account (`401` + secret-free `AuditLog`), JWT missing/invalid/expired/inactive account (`401`), `/auth/me`.
-- `backend/tests/rbac.test.js`: `ADMIN` user listing (`passwordHash` excluded), `DEVELOPER` blocked (`403`), role modification blocked (`403`), `ADMIN` status toggle & self-deactivation guard (`400`).
-- `backend/tests/resources.test.js`: `ADMIN` resource create/update, invalid config (`400`), duplicate slug (`409`), `DEVELOPER` blocked (`403`), active/inactive visibility policy, `ResourceContent` never exposed by catalog APIs.
-- `backend/tests/database.test.js`: Idempotent `seedDatabase()`, `AccessLease` unique `requestId` index & `expiresAt > startsAt` validation, `AuditLog` metadata secret sanitization.
-- Each suite runs against an isolated `accesslease_test_<suite>` database and drops it in `after()`.
-- *(Original Phase 2 baseline targets:)*
-- Password hashing with `bcryptjs` (plaintext never stored or returned).
-- Register always forces `DEVELOPER` role even if `role: "ADMIN"` is sent.
-- Login returns valid JWT; invalid password returns `401` and writes `AuditLog`.
-- Protected routes reject missing/expired/tampered JWT with `401`.
-- `ADMIN`-only routes reject `DEVELOPER` with `403`.
-- Auth rate limiting triggers `429` after threshold.
+## Phase 3 coverage
 
-### Phase 3 (Requests, Approvals & Leases)
-- Developer can create `PENDING` request and cancel their own `PENDING` request.
-- Developer cannot approve/reject requests (`403`).
-- Admin cannot approve their own request (`403` self-approval guard).
-- Approving a request creates a linked `AccessLease` with server-computed `expiresAt`.
+| Behavior | Evidence in `backend/tests/core.test.js` |
+|---|---|
+| Request validation and ownership | Successful creation, rejected identifiers, inactive resources, unsupported permissions, bad integers and limits, unknown fields, owner-scoped list/detail and cancellation |
+| Review and approval | Admin review, successful approval and rejection, self-approval guard, request and policy caps, repeat approval, rejected conflicting terms |
+| Concurrent decisions and recovery | 12 overlapping approval calls return one lease. Approval races rejection and cancellation. Simulated insert and link errors recover with the same persisted terms and quota. |
+| Atomic quota | 20 concurrent protected reads with a five-use lease. Exactly five succeed, 15 return `403 LEASE_EXHAUSTED`, and persisted `usedCount` is five. |
+| Access checks | Missing/invalid credentials and lease, wrong owner or resource, wrong permission, expired, scheduled, exhausted, revoked, inactive resource and permission removal |
+| Real resource operations | Actual system log and report reads. Configuration validation precedes consumption, a valid patch persists, and an admitted missing-record failure retains the charge. |
+| Revocation | One of two concurrent revocations succeeds and the other conflicts. Eight subsequent protected requests are denied. |
+| Audits and dashboards | Event types and visibility, database-backed role summaries, shared state calculation and continued quota counting after an injected audit failure |
 
-### Phase 4 (Access Enforcement Engine)
-- **Time enforcement**: Lease with `expiresAt <= now` is rejected (`403 LEASE_EXPIRED`).
-- **Usage enforcement**: Lease with `maxUsage: 5` admits exactly 5 operations; 6th returns `403 LEASE_EXHAUSTED`.
-- **Concurrency test**: Firing 10 parallel requests against a lease with `maxUsage: 3` admits **at most 3** and rejects 7 atomically.
-- **Permission enforcement**: `READ`-only lease attempting `PATCH /protected/app-config/...` returns `403 PERMISSION_DENIED` without consuming quota.
-- **Revocation enforcement**: Revoking an active lease immediately blocks subsequent operations (`403 LEASE_REVOKED`).
-- **Ownership enforcement**: Developer B cannot use Developer A's lease (`403`).
+## Verified results
 
-### Phase 5 (Audit Logs & Analytics)
-- Denied and admitted operations create `AuditLog` entries without secrets.
-- Dashboard stats return role-scoped aggregations accurately.
+On 2026-12-13, all 18 baseline tests passed. The final backend suite passed in two overlapping runs, with 33 tests across six suites and zero failures or skips in each run. Each run used local MongoDB 8.3.4. The Vite production build succeeded before and after implementation.
+
+A live loopback HTTP run used the development seed script in a temporary isolated database because the existing development seed passwords were unavailable. All three seeded accounts logged in. The walkthrough verified developer approval denial, admin approval and retry, cross-user lease denial, two operational report records, quota changing from five to four, revocation and the next denial, personal audit visibility, and the admin dashboard. The development database ping returned three resources and seven content records. Configuration writes were verified against isolated MongoDB fixtures.

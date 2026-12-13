@@ -4,37 +4,42 @@ process.env.JWT_EXPIRES_IN = '1h';
 process.env.BCRYPT_SALT_ROUNDS = '10';
 process.env.AUTH_RATE_LIMIT_MAX = '1000';
 
+import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 
-let expectedDbName = 'accesslease_test';
+let expectedDbName;
+
+function assertTestDatabase() {
+  const { name, host, port } = mongoose.connection;
+  if (!expectedDbName || name !== expectedDbName || host !== '127.0.0.1' || port !== 27017) {
+    throw new Error('Safety abort: connection is outside the test database assigned to this process');
+  }
+}
 
 export async function connectTestDb(suiteName = 'default') {
-  expectedDbName = `accesslease_test_${suiteName}`;
-  const uri = `mongodb://127.0.0.1:27017/${expectedDbName}`;
-  process.env.MONGODB_URI = uri;
-
-  if (mongoose.connection.readyState === 0) {
-    await mongoose.connect(uri);
+  if (!/^[a-z0-9_]{1,20}$/.test(suiteName) || expectedDbName || mongoose.connection.readyState !== 0) {
+    throw new Error('Test database requires a valid suite name and a fresh connection');
   }
-  if (!mongoose.connection.name.startsWith('accesslease_test_')) {
-    throw new Error(`Safety abort: connected to '${mongoose.connection.name}'`);
-  }
+  expectedDbName = `accesslease_test_${suiteName}_${randomBytes(10).toString('hex')}`;
+  await mongoose.connect(`mongodb://127.0.0.1:27017/${expectedDbName}`, { serverSelectionTimeoutMS: 5000 });
+  assertTestDatabase();
+  await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
 }
 
 export async function clearTestDb() {
   if (mongoose.connection.readyState !== 1) return;
-  if (!mongoose.connection.name.startsWith('accesslease_test_')) {
-    throw new Error('Safety abort: refusing to clear non-test database');
-  }
-  const collections = Object.values(mongoose.connection.collections);
-  await Promise.all(collections.map((col) => col.deleteMany({})));
+  assertTestDatabase();
+  await Promise.all(Object.values(mongoose.connection.collections).map((col) => col.deleteMany({})));
 }
 
 export async function disconnectTestDb() {
-  if (mongoose.connection.readyState !== 0) {
-    if (mongoose.connection.name.startsWith('accesslease_test_')) {
+  try {
+    if (mongoose.connection.readyState === 1) {
+      assertTestDatabase();
       await mongoose.connection.dropDatabase();
     }
+  } finally {
     await mongoose.disconnect();
+    expectedDbName = undefined;
   }
 }

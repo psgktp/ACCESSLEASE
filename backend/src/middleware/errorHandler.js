@@ -46,20 +46,18 @@ export function errorHandler(err, req, res, next) {
   }
 
   const statusCode = err.statusCode || 500;
-  const code = typeof err.code === 'string' ? err.code : 'INTERNAL_ERROR';
-  const message =
-    statusCode >= 500 && process.env.NODE_ENV === 'production'
-      ? 'Internal server error'
-      : err.message || 'Internal server error';
+  const serverError = statusCode >= 500;
+  const code = !serverError && typeof err.code === 'string' ? err.code : 'INTERNAL_ERROR';
+  const message = serverError ? 'Internal server error' : err.message;
 
-  if (statusCode >= 500) {
-    console.error('[ErrorHandler]', err);
+  if (serverError) {
+    console.error('[ErrorHandler]', { errorType: err.name, code: err.code });
   }
 
   return sendError(res, {
     statusCode,
     code,
     message,
-    details: err.details,
+    details: serverError ? undefined : err.details,
   });
 }
