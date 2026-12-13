@@ -43,7 +43,7 @@ export function RegisterPage() {
 
     setSubmitting(true);
     try {
-      await register({ name: trimmedName, email: trimmedEmail, password });
+      if (!await register({ name: trimmedName, email: trimmedEmail, password })) return;
       navigate('/developer/overview', { replace: true });
     } catch (err) {
       setError(err.message || 'Registration failed.');

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { USER_ROLES } from '../models/User.js';
 import { AppError } from '../utils/appError.js';
+import { pagination } from '../utils/apiInputs.js';
 
 export function validateUserIdParam(req, _res, next) {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -11,6 +12,13 @@ export function validateUserIdParam(req, _res, next) {
 
 export function validateUserListQuery(req, _res, next) {
   const query = {};
+  let page;
+  let limit;
+  try {
+    ({ page, limit } = pagination(req.query, ['role', 'isActive']));
+  } catch (err) {
+    return next(err);
+  }
 
   if (req.query.role !== undefined) {
     if (typeof req.query.role !== 'string' || !USER_ROLES.includes(req.query.role)) {
@@ -26,16 +34,6 @@ export function validateUserListQuery(req, _res, next) {
     query.isActive = req.query.isActive === 'true';
   }
 
-  const page = req.query.page !== undefined ? Number(req.query.page) : 1;
-  const limit = req.query.limit !== undefined ? Number(req.query.limit) : 20;
-
-  if (!Number.isInteger(page) || page < 1) {
-    return next(new AppError(400, 'VALIDATION_ERROR', 'page must be a positive integer'));
-  }
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-    return next(new AppError(400, 'VALIDATION_ERROR', 'limit must be an integer between 1 and 100'));
-  }
-
   req.validatedQuery = { ...query, page, limit };
   return next();
 }
@@ -48,6 +46,9 @@ export function validateUpdateUserStatus(req, _res, next) {
 
   if ('role' in body) {
     return next(new AppError(403, 'FORBIDDEN', 'User role cannot be modified through this endpoint'));
+  }
+  if (Object.keys(body).some((field) => field !== 'isActive')) {
+    return next(new AppError(400, 'VALIDATION_ERROR', 'Unexpected user status field'));
   }
 
   if (typeof body.isActive !== 'boolean') {

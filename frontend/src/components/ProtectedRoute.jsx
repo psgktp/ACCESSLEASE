@@ -1,4 +1,5 @@
 import { Navigate, useLocation } from 'react-router-dom';
+import { Fragment } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 
 export function ProtectedRoute({ allowedRoles, children }) {
@@ -14,5 +15,5 @@ export function ProtectedRoute({ allowedRoles, children }) {
     return <Navigate to={fallback} replace />;
   }
 
-  return children;
+  return <Fragment key={user.id}>{children}</Fragment>;
 }

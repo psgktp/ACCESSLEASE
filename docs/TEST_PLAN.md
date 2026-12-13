@@ -30,3 +30,11 @@ Run `npm run test:backend` with standalone MongoDB listening on loopback port 27
 On 2026-12-13, all 18 baseline tests passed. The final backend suite passed in two overlapping runs, with 33 tests across six suites and zero failures or skips in each run. Each run used local MongoDB 8.3.4. The Vite production build succeeded before and after implementation.
 
 A live loopback HTTP run used the development seed script in a temporary isolated database because the existing development seed passwords were unavailable. All three seeded accounts logged in. The walkthrough verified developer approval denial, admin approval and retry, cross-user lease denial, two operational report records, quota changing from five to four, revocation and the next denial, personal audit visibility, and the admin dashboard. The development database ping returned three resources and seven content records. Configuration writes were verified against isolated MongoDB fixtures.
+
+## Phase 6 security regression and browser verification
+
+Run `npm --prefix backend test`, `npm --prefix frontend test`, and `npm --prefix frontend run build` from the repository root. The baseline passed 33 backend and four frontend tests. The final suite passed 41 backend and seven frontend tests with zero failures or skips, and Vite built the production assets.
+
+New or strengthened checks cover the example JWT secret, signing algorithm restriction, authentication rate limiting, malformed and oversized requests, bcrypt login boundary, metadata validation and pagination, restricted CORS, exact MongoDB expiry and start comparisons, two concurrent administrators, terminal diagnostics, concurrent configuration edits, and stale-session 401 handling. The quota race repeated five admissions and 15 denials with five stored uses.
+
+Actual isolated browser sessions verified both roles concurrently, natural lease expiration, logout after JWT rejection, and offline feedback. The test database was removed after verification. See [Security Review](SECURITY_REVIEW.md) for full observations and limits.

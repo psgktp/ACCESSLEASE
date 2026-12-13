@@ -46,7 +46,7 @@ Importantly, the countdown is **for display only**—the backend remains the sol
   - Holds `user` and `token` **strictly in React memory** (`useState` + `useRef`).
   - **Never** writes the JWT to `localStorage` or `sessionStorage`, and never puts it in URLs. Because it lives only in memory, refreshing the browser tab clears the session and redirects to `/login`.
   - Exposes `login()`, `register()`, `refreshProfile()`, and `logout()`.
-  - Registers a `401` callback with `apiClient.js` so an expired or disabled session automatically clears memory state and redirects to `/login` with a clear notice.
+  - Registers a `401` callback with `apiClient.js` so an expired or disabled session clears memory state and redirects to `/login` with a notice. A response from an older session cannot clear the current session.
 - **`ThemeContext` (`context/ThemeContext.jsx`)**:
   - Toggles the `.dark` class on `<html>` to switch between the dark slate theme (default) and light slate theme.
   - Saves only the non-sensitive `'dark' | 'light'` preference in `localStorage`.
@@ -87,3 +87,5 @@ Every admitted call to `/api/v1/protected/:resourceKey` consumes **1 operation u
 - The workspace **never** fetches protected content on mount, **never** polls protected endpoints, and **never** retries failed protected calls.
 - Protected reads (`GET`) and configuration updates (`PATCH`) only run when the developer clicks an explicit action button.
 - After every attempt (whether `200 OK` or `403` denial), the workspace refreshes lease metadata using the **non-consuming** `GET /api/v1/leases/:id` endpoint so `usedCount`, `remainingUsage`, and `effectiveState` stay synchronized with MongoDB.
+
+The workspace mounts a separate operation panel for each selected lease, so changing the selection clears displayed results and draft fields and cancels obsolete browser requests. A configuration PATCH sends only the fields edited for the selected record. The terminal lease diagnostic checks for expiration, exhaustion, or revocation on the server and spends no quota. Protected content reads and updates still require an explicit click and server admission.

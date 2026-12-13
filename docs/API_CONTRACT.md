@@ -44,10 +44,7 @@ Base URL: `/api/v1`
     "uptimeSeconds": 12,
     "database": {
       "status": "connected",
-      "readyState": 1,
-      "database": "accesslease",
-      "host": "127.0.0.1",
-      "port": 27017
+      "readyState": 1
     }
   }
 }
@@ -68,7 +65,7 @@ Base URL: `/api/v1`
 - **Auth**: Public (rate-limited)
 - **Body**: `{ "email": "aarav@example.com", "password": "StrongPassword123!" }`
 - **200 OK**: `{ "success": true, "message": "Login successful", "data": { "user": { "id", "name", "email", "role" }, "token": "<jwt>" } }`
-- **401 Unauthorized / 429 Too Many Requests**
+- **400 / 401 / 429** for invalid input, invalid credentials, or the authentication rate limit. Passwords must fit within 72 UTF-8 bytes.
 
 ### `GET /api/v1/auth/me`
 - **Auth**: Bearer JWT (`ADMIN`, `DEVELOPER`)
@@ -261,6 +258,10 @@ The returned quota is the snapshot immediately after that request's admission. C
 | `403` | `PERMISSION_DENIED`, `LEASE_NOT_STARTED`, `LEASE_EXPIRED`, `LEASE_REVOKED`, or `LEASE_EXHAUSTED` |
 | `404` | `NOT_FOUND` for an unknown route or a missing configuration record after admission |
 | `500` | `INTERNAL_ERROR` for an unexpected server error |
+
+### Terminal lease diagnostic
+
+`GET /protected/system-logs/denial-check`, `GET /protected/operational-reports/denial-check`, and `GET /protected/app-config/denial-check` use the same bearer and lease selectors. The server checks ownership and matches the lease to the resource fixed by that route. Expired, exhausted, and revoked leases return the corresponding `403` reason and record a `LEASE_DENIAL_CONFIRMED` event. A scoped lease outside those three states returns `409 LEASE_NOT_TERMINAL`. The diagnostic reads lease state only and consumes zero quota.
 
 ## 8. Audit logs
 

@@ -59,7 +59,7 @@ export async function closeRequest(filter, status, actor, reviewNote) {
     ? { status, reviewedBy: actor.actorId, reviewedAt: new Date(), reviewNote }
     : { status };
   const entry = await AccessRequest.findOneAndUpdate(
-    { ...filter, status: 'PENDING' }, { $set: update }, { new: true, runValidators: true },
+    { ...filter, status: 'PENDING' }, { $set: update }, { returnDocument: 'after', runValidators: true },
   );
   if (!entry) {
     await requestDetails(filter);
@@ -148,7 +148,7 @@ export async function approveRequest(id, input, actor) {
         status: 'APPROVED', approvedTerms, reviewedBy: actor.actorId,
         reviewedAt: new Date(), reviewNote: input.reviewNote ?? null,
       } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
     if (approved) await auditRequest('REQUEST_APPROVED', approved, actor);
     entry = approved ?? await requestDetails(filter);

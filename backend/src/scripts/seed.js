@@ -161,6 +161,9 @@ export async function seedDatabase({
       'SEED_ADMIN_PASSWORD and SEED_DEV_PASSWORD environment variables must be set to non-placeholder values before running the seed script.',
     );
   }
+  if (bcrypt.truncates(adminPassword) || bcrypt.truncates(devPassword)) {
+    throw new Error('Development seed passwords must fit within 72 UTF-8 bytes.');
+  }
 
   const [adminHash, devHash] = await Promise.all([
     bcrypt.hash(adminPassword, config.bcryptSaltRounds),
@@ -196,7 +199,7 @@ export async function seedDatabase({
     const doc = await User.findOneAndUpdate(
       { email: spec.email },
       { $setOnInsert: spec },
-      { upsert: true, new: true, runValidators: true },
+      { upsert: true, returnDocument: 'after', runValidators: true },
     );
     users.push(doc);
   }
@@ -206,7 +209,7 @@ export async function seedDatabase({
     const doc = await Resource.findOneAndUpdate(
       { key: resSpec.key },
       { $setOnInsert: resSpec },
-      { upsert: true, new: true, runValidators: true },
+      { upsert: true, returnDocument: 'after', runValidators: true },
     );
     resourceMap[resSpec.key] = doc;
   }
@@ -217,7 +220,7 @@ export async function seedDatabase({
     const doc = await ResourceContent.findOneAndUpdate(
       { resourceId: contentSpec.resourceId, recordKey: contentSpec.recordKey },
       { $setOnInsert: contentSpec },
-      { upsert: true, new: true, runValidators: true },
+      { upsert: true, returnDocument: 'after', runValidators: true },
     );
     seededContents.push(doc);
   }

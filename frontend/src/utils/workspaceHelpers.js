@@ -1,27 +1,7 @@
-/**
- * Determine the safe denial-test configuration for ProtectedWorkspacePage.
- * Returns null when the lease is ACTIVE and already permits UPDATE,
- * preventing accidental configuration mutation or unexpected quota spend.
- */
-export function getDeniedTestConfig({ isActive, hasUpdate, resourceKey, isSupportedResource }) {
-  if (isActive && hasUpdate) {
-    return null;
-  }
+import { PROTECTED_RESOURCE_KEYS } from '../services/protectedResourceService.js';
 
-  if (!isActive) {
-    return {
-      mode: 'read',
-      targetResourceKey: isSupportedResource ? resourceKey : 'app-config',
-      label: 'Test Denied Request on Inactive Lease',
-    };
-  }
-
-  return {
-    mode: 'update',
-    targetResourceKey: 'app-config',
-    label:
-      resourceKey === 'app-config'
-        ? 'Test Denied UPDATE (403 PERMISSION_DENIED)'
-        : 'Test Cross-Resource / UPDATE Denial',
-  };
+export function getDeniedTestConfig({ effectiveState, resourceKey }) {
+  if (!PROTECTED_RESOURCE_KEYS.includes(resourceKey) ||
+      !['EXPIRED', 'EXHAUSTED', 'REVOKED'].includes(effectiveState)) return null;
+  return { targetResourceKey: resourceKey, label: 'Verify Lease Denial (0 quota)' };
 }

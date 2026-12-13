@@ -2,7 +2,8 @@ import Resource from '../models/Resource.js';
 import { AppError } from '../utils/appError.js';
 import { objectId } from '../utils/apiInputs.js';
 import { auditActor, recordAuditEvent } from '../services/auditService.js';
-import { consumeUsage } from '../services/leaseService.js';
+import { consumeUsage, HISTORICAL_STATES, leaseSummaryPipeline } from '../services/leaseService.js';
+import AccessLease from '../models/AccessLease.js';
 
 const DENIALS = {
   LEASE_REQUIRED: 'An access lease is required',
@@ -71,6 +72,29 @@ export function requireLease(resourceKey, permission) {
       return next();
     } catch (err) {
       await auditProtected(req, 'RESOURCE_AUTHORIZATION_FAILED', 'FAILURE', { permission, reason: 'AUTHORIZATION_ERROR' });
+      return next(err);
+    }
+  };
+}
+
+export function checkTerminalDenial(resourceKey) {
+  return async (req, _res, next) => {
+    try {
+      const { code, leaseId } = selectLease(req);
+      if (code) return next(new AppError(403, code, DENIALS[code]));
+      const resource = await Resource.findOne({ key: resourceKey }).select('_id');
+      if (!resource) return next(new AppError(403, 'INVALID_LEASE', DENIALS.INVALID_LEASE));
+      const [lease] = await AccessLease.aggregate(leaseSummaryPipeline({
+        _id: leaseId, userId: req.user._id, resourceId: resource._id,
+      }));
+      if (!lease) return next(new AppError(403, 'INVALID_LEASE', DENIALS.INVALID_LEASE));
+      if (!HISTORICAL_STATES.includes(lease.effectiveState)) {
+        return next(new AppError(409, 'LEASE_NOT_TERMINAL', 'The lease is not expired, exhausted, or revoked'));
+      }
+      const denial = `LEASE_${lease.effectiveState}`;
+      await auditProtected(req, 'LEASE_DENIAL_CONFIRMED', 'DENIED', { lease, resource, reason: denial });
+      return next(new AppError(403, denial, DENIALS[denial]));
+    } catch (err) {
       return next(err);
     }
   };

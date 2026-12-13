@@ -20,7 +20,7 @@ export async function dashboardStats(user) {
       User.countDocuments(),
       Resource.countDocuments({ isActive: true }),
       AccessRequest.countDocuments({ status: 'PENDING' }),
-      AccessLease.aggregate([...leaseSummaryPipeline({}, now), { $group: { _id: '$effectiveState', count: { $sum: 1 } } }]),
+      AccessLease.aggregate([...leaseSummaryPipeline({}), { $group: { _id: '$effectiveState', count: { $sum: 1 } } }]),
       AuditLog.countDocuments({ action: denied }),
       AuditLog.countDocuments({ action: denied, createdAt: { $gte: new Date(now.getTime() - 86_400_000) } }),
       AccessLease.aggregate([
@@ -52,7 +52,7 @@ export async function dashboardStats(user) {
     Resource.countDocuments({ isActive: true }),
     AccessRequest.countDocuments({ userId, status: 'PENDING' }),
     AccessLease.aggregate([
-      ...leaseSummaryPipeline({ userId }, now),
+      ...leaseSummaryPipeline({ userId }),
       { $match: { effectiveState: 'ACTIVE' } },
       { $group: { _id: null, count: { $sum: 1 }, remaining: { $sum: '$remainingUsage' } } },
     ]),

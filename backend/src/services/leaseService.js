@@ -6,7 +6,14 @@ import { recordAuditEvent } from './auditService.js';
 export const HISTORICAL_STATES = ['REVOKED', 'EXPIRED', 'EXHAUSTED'];
 export const LEASE_STATES = [...HISTORICAL_STATES, 'SCHEDULED', 'UNAVAILABLE', 'ACTIVE'];
 
-export function leaseSummaryPipeline(filter, now = new Date()) {
+export function validTimeWindow(now = '$$NOW') {
+  return [
+    { $lte: ['$startsAt', now] },
+    { $gt: ['$expiresAt', now] },
+  ];
+}
+
+export function leaseSummaryPipeline(filter, now = '$$NOW') {
   return [
     { $match: filter },
     { $lookup: {
@@ -64,7 +71,7 @@ export async function revokeLease(id, reason, actor) {
   const lease = await AccessLease.findOneAndUpdate(
     { _id: id, revokedAt: null },
     { $currentDate: { revokedAt: true }, $set: { revokedBy: actor.actorId, revocationReason: reason } },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   );
   if (!lease) {
     await leaseDetails({ _id: id });
@@ -82,13 +89,12 @@ export async function consumeUsage({ leaseId, userId, resourceId, permission }) 
   const lease = await AccessLease.findOneAndUpdate({
     ...identity, permissions: permission, revokedAt: null,
     $expr: { $and: [
-      { $lte: ['$startsAt', '$$NOW'] },
-      { $gt: ['$expiresAt', '$$NOW'] },
+      ...validTimeWindow(),
       { $lt: ['$usedCount', '$maxUsage'] },
     ] },
   }, [{
     $set: { usedCount: { $add: ['$usedCount', 1] }, lastUsedAt: '$$NOW', updatedAt: '$$NOW' },
-  }], { new: true, timestamps: false });
+  }], { returnDocument: 'after', timestamps: false, updatePipeline: true });
   if (lease) return { lease };
 
   // The diagnostic read is scoped to the caller and never admits an operation.

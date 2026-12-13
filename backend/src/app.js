@@ -7,6 +7,15 @@ import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
 
+app.disable('x-powered-by');
+app.use('/api/v1', (_req, res, next) => {
+  res.set({
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  });
+  next();
+});
 app.use(
   cors({
     origin: config.corsOrigin,

@@ -8,9 +8,9 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 const nodeEnv = process.env.NODE_ENV || 'development';
 const jwtSecret = process.env.JWT_SECRET;
 
-if (!jwtSecret || jwtSecret.length < 32) {
+if (!jwtSecret || jwtSecret.length < 32 || jwtSecret.startsWith('replace_')) {
   throw new Error(
-    'Invalid configuration: JWT_SECRET environment variable must be set and at least 32 characters long.',
+    'Invalid configuration: JWT_SECRET must be a non-placeholder value of at least 32 characters.',
   );
 }
 

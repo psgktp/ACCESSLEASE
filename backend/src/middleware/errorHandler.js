@@ -5,6 +5,14 @@ import { sendError } from '../utils/apiResponse.js';
  */
 // eslint-disable-next-line no-unused-vars
 export function errorHandler(err, req, res, next) {
+  if (res.headersSent) return next(err);
+  if (err.type === 'entity.too.large') {
+    return sendError(res, {
+      statusCode: 413,
+      code: 'BODY_TOO_LARGE',
+      message: 'Request body exceeds the configured limit',
+    });
+  }
   if (err.type === 'entity.parse.failed') {
     return sendError(res, {
       statusCode: 400,

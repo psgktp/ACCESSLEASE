@@ -22,15 +22,12 @@ export async function connectDatabase(uri) {
 }
 
 /**
- * Return current Mongoose connection state and database name.
+ * Return current Mongoose connection state for the public health endpoint.
  */
 export function getDatabaseStatus() {
-  const { readyState, name, host, port } = mongoose.connection;
+  const { readyState } = mongoose.connection;
   return {
     status: READY_STATE_LABELS[readyState] || 'unknown',
     readyState,
-    database: name || null,
-    host: host || null,
-    port: port || null,
   };
 }

@@ -16,6 +16,14 @@ export function readProtectedResource(resourceKey, leaseId, options = {}) {
   });
 }
 
+export function checkProtectedDenial(resourceKey, leaseId, { signal } = {}) {
+  if (!PROTECTED_RESOURCE_KEYS.includes(resourceKey)) throw new TypeError('Unsupported protected resource');
+  return apiRequest(`/protected/${resourceKey}/denial-check`, {
+    headers: { 'x-lease-id': leaseId },
+    signal,
+  });
+}
+
 /**
  * Perform a quota-consuming UPDATE on Application Configuration.
  * Must only be invoked by explicit user action.

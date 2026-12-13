@@ -81,3 +81,9 @@ The baseline passed 18 tests. The final suite passed 33 tests in each of two ove
 - Discovered and fixed `ProtectedWorkspacePage.jsx` denial-test ordering (`getDeniedTestConfig` in `frontend/src/utils/workspaceHelpers.js`) so inactive `READ`-only leases test against their own resource (`LEASE_EXHAUSTED`/`LEASE_REVOKED`) and active `UPDATE` leases cannot accidentally trigger `executeDeniedTest`.
 - Added regression test in `frontend/tests/frontend.test.js` (`4/4` passing); re-ran `npm --prefix backend test` (`33/33` passing) and `npm --prefix frontend run build` (passed).
 - Captured host-verified screenshots in `docs/screenshots/` and authored `docs/INTEGRATION_TEST_REPORT.md`.
+
+## Phase 6 — Independent security and reliability review
+
+On 2026-12-13, Codex independently verified the Phase 5 baseline and reviewed the backend authorization and browser workflows. Codex fixed unsafe denial demonstration behavior, stale session and workspace responses, the countdown boundary, configuration field handling, validation and pagination gaps, and the default JWT placeholder. Codex updated the MongoDB driver through Mongoose and split chart-heavy dashboard code from the initial bundle.
+
+The final suite passed 41 backend and seven frontend tests. Both npm audits reported zero findings. Codex verified simultaneous accounts, natural lease expiry, JWT expiry, and backend offline feedback in real browser tabs against temporary loopback services and isolated MongoDB storage. See [Security Review](SECURITY_REVIEW.md) for evidence and Code0 candidates.

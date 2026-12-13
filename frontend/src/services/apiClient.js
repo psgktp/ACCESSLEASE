@@ -53,12 +53,8 @@ export async function apiRequest(path, options = {}) {
     requestHeaders['Content-Type'] = 'application/json';
   }
 
-  if (!skipAuth) {
-    const token = tokenProvider();
-    if (token) {
-      requestHeaders.Authorization = `Bearer ${token}`;
-    }
-  }
+  const requestToken = skipAuth ? null : tokenProvider();
+  if (requestToken) requestHeaders.Authorization = `Bearer ${requestToken}`;
 
   let response;
   try {
@@ -86,7 +82,8 @@ export async function apiRequest(path, options = {}) {
     const message = payload?.error?.message || `Request failed with status ${response.status}`;
     const details = payload?.error?.details || null;
 
-    if (response.status === 401 && !skipUnauthorizedHandler && unauthorizedHandler) {
+    if (response.status === 401 && requestToken && requestToken === tokenProvider() &&
+        !signal?.aborted && !skipUnauthorizedHandler && unauthorizedHandler) {
       unauthorizedHandler(code, message);
     }
 

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { apiRequest, configureApiAuth, ApiError } from '../src/services/apiClient.js';
-import { readProtectedResource, updateAppConfig } from '../src/services/protectedResourceService.js';
+import { checkProtectedDenial, readProtectedResource, updateAppConfig } from '../src/services/protectedResourceService.js';
 import { computeRemainingSeconds, formatCountdown } from '../src/utils/formatters.js';
 import { getDeniedTestConfig } from '../src/utils/workspaceHelpers.js';
 
@@ -12,6 +12,8 @@ describe('Frontend Core Utilities & API Client (Phase 4)', () => {
     const expired = '2026-12-13T11:59:00.000Z';
 
     assert.equal(computeRemainingSeconds(in15Min, now), 905);
+    assert.equal(computeRemainingSeconds(new Date(now + 1).toISOString(), now), 1);
+    assert.equal(computeRemainingSeconds(new Date(now).toISOString(), now), 0);
     assert.equal(formatCountdown(905), '15:05');
     assert.equal(formatCountdown(3661), '01:01:01');
     assert.equal(computeRemainingSeconds(expired, now), 0);
@@ -98,36 +100,57 @@ describe('Frontend Core Utilities & API Client (Phase 4)', () => {
     }
   });
 
-  it('selects safe denial-test mode and prevents accidental UPDATE when lease permits UPDATE', () => {
-    // Active lease with UPDATE must return null (disabled)
-    assert.equal(
-      getDeniedTestConfig({
-        isActive: true,
-        hasUpdate: true,
-        resourceKey: 'app-config',
-        isSupportedResource: true,
-      }),
-      null,
-    );
+  it('only offers terminal denial checks for the selected supported resource', () => {
+    for (const effectiveState of ['ACTIVE', 'UNAVAILABLE', 'SCHEDULED']) {
+      assert.equal(getDeniedTestConfig({ effectiveState, resourceKey: 'app-config' }), null);
+    }
+    for (const effectiveState of ['EXPIRED', 'EXHAUSTED', 'REVOKED']) {
+      const check = getDeniedTestConfig({ effectiveState, resourceKey: 'operational-reports' });
+      assert.equal(check.targetResourceKey, 'operational-reports');
+      assert.equal(getDeniedTestConfig({ effectiveState, resourceKey: 'metadata-only' }), null);
+    }
+  });
 
-    // Exhausted/inactive READ-only lease must test READ against its own resource (not app-config PATCH)
-    const inactiveOps = getDeniedTestConfig({
-      isActive: false,
-      hasUpdate: false,
-      resourceKey: 'operational-reports',
-      isSupportedResource: true,
+  it('sends denial checks only to the read-only diagnostic and never retries', async (t) => {
+    const spy = t.mock.method(globalThis, 'fetch', async (url, options) => {
+      assert.ok(url.endsWith('/protected/app-config/denial-check'));
+      assert.equal(options.method, 'GET');
+      assert.equal(options.headers['x-lease-id'], 'lease-id');
+      assert.equal(options.body, undefined);
+      return new Response(JSON.stringify({ error: { code: 'LEASE_NOT_TERMINAL' } }), { status: 409 });
     });
-    assert.equal(inactiveOps.mode, 'read');
-    assert.equal(inactiveOps.targetResourceKey, 'operational-reports');
+    await assert.rejects(checkProtectedDenial('app-config', 'lease-id'), { code: 'LEASE_NOT_TERMINAL' });
+    assert.throws(() => checkProtectedDenial('unknown', 'lease-id'), TypeError);
+    assert.equal(spy.mock.callCount(), 1);
+  });
 
-    // Active READ-only app-config lease tests UPDATE denial
-    const activeReadOnly = getDeniedTestConfig({
-      isActive: true,
-      hasUpdate: false,
-      resourceKey: 'app-config',
-      isSupportedResource: true,
-    });
-    assert.equal(activeReadOnly.mode, 'update');
-    assert.equal(activeReadOnly.targetResourceKey, 'app-config');
+  it('ignores a late 401 from an earlier session', async (t) => {
+    let token = 'previous-session';
+    let finish;
+    const onUnauthorized = t.mock.fn();
+    configureApiAuth({ getToken: () => token, onUnauthorized });
+    t.mock.method(globalThis, 'fetch', () => new Promise((resolve) => { finish = resolve; }));
+    try {
+      const pending = apiRequest('/auth/me');
+      token = 'new-session';
+      finish(new Response(JSON.stringify({ error: { code: 'TOKEN_EXPIRED' } }), { status: 401 }));
+      await assert.rejects(pending, { code: 'TOKEN_EXPIRED' });
+      assert.equal(onUnauthorized.mock.callCount(), 0);
+    } finally {
+      configureApiAuth({});
+    }
+  });
+
+  it('surfaces an offline backend without retry or clearing the current session', async (t) => {
+    const onUnauthorized = t.mock.fn();
+    configureApiAuth({ getToken: () => 'active-session', onUnauthorized });
+    const offline = t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Offline'); });
+    try {
+      await assert.rejects(apiRequest('/auth/me'), { code: 'NETWORK_ERROR' });
+      assert.equal(offline.mock.callCount(), 1);
+      assert.equal(onUnauthorized.mock.callCount(), 0);
+    } finally {
+      configureApiAuth({});
+    }
   });
 });

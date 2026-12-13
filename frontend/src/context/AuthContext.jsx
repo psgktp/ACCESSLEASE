@@ -13,8 +13,10 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [sessionNotice, setSessionNotice] = useState('');
   const tokenRef = useRef(null);
+  const authAttempt = useRef(0);
 
   const clearSession = useCallback((notice = '') => {
+    authAttempt.current += 1;
     tokenRef.current = null;
     setToken(null);
     setUser(null);
@@ -35,7 +37,9 @@ export function AuthProvider({ children }) {
   }, [clearSession]);
 
   const login = useCallback(async (credentials) => {
+    const attempt = ++authAttempt.current;
     const res = await loginUser(credentials);
+    if (attempt !== authAttempt.current) return null;
     tokenRef.current = res.data.token;
     setToken(res.data.token);
     setUser(res.data.user);
@@ -44,7 +48,9 @@ export function AuthProvider({ children }) {
   }, []);
 
   const register = useCallback(async (payload) => {
+    const attempt = ++authAttempt.current;
     const res = await registerDeveloper(payload);
+    if (attempt !== authAttempt.current) return null;
     tokenRef.current = res.data.token;
     setToken(res.data.token);
     setUser(res.data.user);
@@ -53,8 +59,10 @@ export function AuthProvider({ children }) {
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    if (!tokenRef.current) return null;
+    const requestToken = tokenRef.current;
+    if (!requestToken) return null;
     const res = await fetchCurrentUser();
+    if (requestToken !== tokenRef.current) return null;
     setUser(res.data);
     return res.data;
   }, []);

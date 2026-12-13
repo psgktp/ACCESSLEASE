@@ -12,6 +12,7 @@ import AuditLog from '../src/models/AuditLog.js';
 import Resource from '../src/models/Resource.js';
 import ResourceContent from '../src/models/ResourceContent.js';
 import User from '../src/models/User.js';
+import { validTimeWindow } from '../src/services/leaseService.js';
 
 const api = '/api/v1';
 const dev = { name: 'Test Developer', email: 'dev@example.com', passwordHash: 'unused', role: 'DEVELOPER' };
@@ -149,12 +150,15 @@ describe('Phase 3 authorization engine', () => {
 
   it('concurrent approvals create one lease, and retries preserve counters and fixed terms', async () => {
     const id = await pending();
+    const secondReviewer = await User.create({ ...admin, email: 'second-admin@example.com' });
     const input = { approvedMaxUsage: 3, approvedDurationMinutes: 10, reviewNote: 'Scope reduced.' };
-    const responses = await Promise.all(Array.from({ length: 12 }, () => approve(id, input)));
+    const responses = await Promise.all(Array.from({ length: 12 }, (_, index) =>
+      approve(id, input, index % 2 === 0 ? reviewer : secondReviewer)));
     for (const response of responses) assert.equal(response.status, 200, JSON.stringify(response.body));
     const first = responses[0].body.data.lease;
     assert.equal(new Set(responses.map((response) => response.body.data.lease._id)).size, 1);
     assert.equal(await AccessLease.countDocuments({ requestId: id }), 1);
+    assert.equal(String((await AccessRequest.findById(id)).reviewedBy), first.grantedBy);
     assert.equal(Date.parse(first.expiresAt) - Date.parse(first.startsAt), 600_000);
     assert.equal((await read(first)).status, 200);
     const retry = await approve(id);
@@ -324,6 +328,77 @@ describe('Phase 3 authorization engine', () => {
     }
     assert.equal((await AccessLease.findById(lease._id)).usedCount, 1);
     assert.equal(await AuditLog.countDocuments({ action: 'LEASE_REVOKED' }), 1);
+  });
+
+  it('confirms only an owned terminal lease without spending quota or touching configuration', async () => {
+    const scope = { resourceId: settings._id, permissions: ['UPDATE'] };
+    const now = Date.now();
+    const active = await grant(scope);
+    const revoked = await grant({ ...scope, revokedAt: new Date(now), usedCount: 1 });
+    const expired = await grant({ ...scope, expiresAt: new Date(now - 1_000) });
+    const exhausted = await grant({ ...scope, usedCount: 5 });
+    const probe = (lease, user = owner, key = 'app-config') =>
+      apiRequest('get', `/protected/${key}/denial-check`, user, undefined, lease._id);
+
+    expectError(await probe(active), 409, 'LEASE_NOT_TERMINAL');
+    expectError(await probe(revoked), 403, 'LEASE_REVOKED');
+    expectError(await probe(expired), 403, 'LEASE_EXPIRED');
+    expectError(await probe(exhausted), 403, 'LEASE_EXHAUSTED');
+    expectError(await probe(revoked, other), 403, 'INVALID_LEASE');
+    expectError(await probe(revoked, owner, 'system-logs'), 403, 'INVALID_LEASE');
+    expectError(await probe(revoked, null), 401);
+    for (const lease of [active, revoked, expired, exhausted]) {
+      const stored = await AccessLease.findById(lease._id);
+      assert.equal(stored.usedCount, lease.usedCount);
+      assert.equal(stored.lastUsedAt, null);
+    }
+    assert.equal((await ResourceContent.findOne({ resourceId: settings._id })).version, 1);
+    assert.equal(await AuditLog.countDocuments({ action: 'LEASE_DENIAL_CONFIRMED' }), 3);
+    assert.equal(await AuditLog.countDocuments({ action: 'RESOURCE_ACCESS_ADMITTED' }), 0);
+  });
+
+  it('treats equality at expiry as denied and equality at start as inside the window', async () => {
+    const boundary = new Date();
+    const ends = await grant({ expiresAt: boundary });
+    const starts = await grant({ startsAt: boundary });
+    const rows = await AccessLease.aggregate([
+      { $match: { _id: { $in: [ends._id, starts._id] }, $expr: { $and: validTimeWindow(boundary) } } },
+      { $project: { _id: 1 } },
+    ]);
+    assert.deepEqual(rows.map(({ _id }) => String(_id)), [String(starts._id)]);
+    expectError(await read(ends), 403, 'LEASE_EXPIRED');
+    assert.equal((await AccessLease.findById(ends._id)).usedCount, 0);
+  });
+
+  it('preserves disjoint concurrent configuration edits and increments the version twice', async () => {
+    const lease = await grant({ resourceId: settings._id, permissions: ['UPDATE'] });
+    const changes = [{ maintenanceMode: true }, { logLevel: 'ERROR' }];
+    const responses = await Promise.all(changes.map((payload) =>
+      apiRequest('patch', '/protected/app-config', owner, { payload }, lease._id)));
+    assert.ok(responses.every(({ status }) => status === 200));
+    const stored = await ResourceContent.findOne({ resourceId: settings._id });
+    assert.deepEqual(stored.payload, { maintenanceMode: true, logLevel: 'ERROR' });
+    assert.equal(stored.version, 3);
+    assert.equal((await AccessLease.findById(lease._id)).usedCount, 2);
+  });
+
+  it('enforces admin route roles, metadata allowlists, and bounded pagination', async () => {
+    for (const [method, path] of [
+      ['get', '/users'], ['get', `/users/${other._id}`], ['patch', `/users/${other._id}/status`],
+      ['post', '/resources'], ['patch', `/resources/${logs._id}`],
+    ]) expectError(await apiRequest(method, path, owner), 403);
+    expectError(await apiRequest('get', '/users?page=10001', reviewer), 400);
+    expectError(await apiRequest('get', '/users?limit=101', reviewer), 400);
+    expectError(await apiRequest('get', '/users?limit=1&limit=2', reviewer), 400);
+    expectError(await apiRequest('get', '/users/not-an-id', reviewer), 400);
+    expectError(await apiRequest('patch', `/users/${other._id}/status`, reviewer, {
+      isActive: false, name: 'Unrelated field',
+    }), 400);
+    expectError(await apiRequest('patch', `/resources/${logs._id}`, reviewer, {
+      name: 'Updated logs', key: 'different-key',
+    }), 400);
+    assert.equal((await Resource.findById(logs._id)).name, logs.name);
+    assert.equal((await User.findById(other._id)).isActive, true);
   });
 
   it('lists effective states and derives role-scoped audit and dashboard statistics from stored data', async () => {

@@ -31,6 +31,7 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       const user = await login({ email: trimmedEmail, password });
+      if (!user) return;
       const target = user.role === 'ADMIN' ? '/admin/overview' : '/developer/overview';
       navigate(target, { replace: true });
     } catch (err) {

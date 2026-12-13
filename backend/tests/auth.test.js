@@ -1,5 +1,6 @@
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { clearTestDb, connectTestDb, disconnectTestDb } from './helpers/testDb.js';
@@ -98,6 +99,47 @@ describe('Authentication API (Phase 2)', () => {
     assert.equal(long.status, 400);
     const allowed = await request(app).post('/api/v1/auth/register').send({ ...identity, password });
     assert.equal(allowed.status, 201);
+    const login = (value) => request(app).post('/api/v1/auth/login').send({ email: identity.email, password: value });
+    assert.equal((await login(password)).status, 200);
+    assert.equal((await login(password + 'x')).status, 400);
+  });
+
+  it('rejects malformed auth bodies and credential field types', async () => {
+    for (const endpoint of ['/api/v1/auth/login', '/api/v1/auth/register']) {
+      for (const value of ['null', '[]', '{', '{"email":false,"password":["value"]}']) {
+        const response = await request(app).post(endpoint).type('json').send(value);
+        assert.equal(response.status, 400);
+        assert.equal(response.body.success, false);
+      }
+    }
+  });
+
+  it('rejects the example JWT secret during startup', () => {
+    const result = spawnSync(process.execPath, ['src/config/env.js'], {
+      env: { ...process.env, JWT_SECRET: 'replace_with_secure_random_secret_at_least_32_chars' },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /JWT_SECRET must be a non-placeholder value/);
+  });
+
+  it('rate-limits registration and login requests in an isolated process', () => {
+    const script = `
+      import assert from 'node:assert/strict';
+      import request from 'supertest';
+      import app from './src/app.js';
+      assert.equal((await request(app).post('/api/v1/auth/login').send({})).status, 400);
+      assert.equal((await request(app).post('/api/v1/auth/register').send({})).status, 400);
+      const limited = await request(app).post('/api/v1/auth/login').send({});
+      assert.equal(limited.status, 429);
+      assert.equal(limited.body.error.code, 'RATE_LIMIT_EXCEEDED');
+    `;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      env: { ...process.env, AUTH_RATE_LIMIT_MAX: '2' },
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
   });
 
   it('logs in successfully, rejects wrong password & nonexistent account, and audits without secrets', async () => {
@@ -152,6 +194,16 @@ describe('Authentication API (Phase 2)', () => {
       .get('/api/v1/auth/me')
       .set('Authorization', 'Bearer invalid.jwt.token');
     assert.equal(invalidRes.status, 401);
+
+    const otherAlgorithm = jwt.sign({ sub: user.id }, config.jwtSecret, {
+      algorithm: 'HS384',
+      expiresIn: '1h',
+    });
+    const unexpectedAlgorithm = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${otherAlgorithm}`);
+    assert.equal(unexpectedAlgorithm.status, 401);
+    assert.equal(unexpectedAlgorithm.body.error.code, 'INVALID_TOKEN');
 
     // Expired token
     const expiredToken = jwt.sign({ sub: user.id, role: 'DEVELOPER' }, config.jwtSecret, {

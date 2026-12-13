@@ -1,6 +1,7 @@
 import { AppError } from '../utils/appError.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const BCRYPT_MAX_BYTES = 72;
 
 export function validateRegister(req, _res, next) {
   const body = req.body;
@@ -14,7 +15,7 @@ export function validateRegister(req, _res, next) {
     );
   }
 
-  if ('isActive' in body || 'passwordHash' in body || '_id' in body) {
+  if (Object.keys(body).some((field) => !['name', 'email', 'password'].includes(field))) {
     return next(
       new AppError(400, 'VALIDATION_ERROR', 'Privileged or internal fields are not permitted'),
     );
@@ -31,7 +32,7 @@ export function validateRegister(req, _res, next) {
   if (!EMAIL_REGEX.test(email) || email.length > 120) {
     errors.push({ field: 'email', message: 'A valid email address is required' });
   }
-  if (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+  if (password.length < 8 || Buffer.byteLength(password, 'utf8') > BCRYPT_MAX_BYTES) {
     errors.push({ field: 'password', message: 'Password must be at least 8 characters and at most 72 UTF-8 bytes' });
   }
 
@@ -52,7 +53,9 @@ export function validateLogin(req, _res, next) {
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const password = typeof body.password === 'string' ? body.password : '';
 
-  if (!EMAIL_REGEX.test(email) || !password) {
+  if (Object.keys(body).some((field) => !['email', 'password'].includes(field)) ||
+      email.length > 120 || !EMAIL_REGEX.test(email) || !password ||
+      Buffer.byteLength(password, 'utf8') > BCRYPT_MAX_BYTES) {
     return next(
       new AppError(400, 'VALIDATION_ERROR', 'Valid email and password are required'),
     );

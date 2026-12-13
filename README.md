@@ -54,11 +54,11 @@ d:\mernproject\
 └── README.md
 ```
 
-## Quick Start (Phase 1 Foundation)
+## Quick Start
 
 1. Ensure MongoDB is running at `mongodb://127.0.0.1:27017/accesslease`.
 2. Configure environment files:
-   - Copy `backend/.env.example` to `backend/.env`
+   - Copy `backend/.env.example` to `backend/.env` and replace the JWT secret placeholder with a random value of at least 32 characters.
    - Copy `frontend/.env.example` to `frontend/.env`
 3. Install dependencies:
    ```bash
@@ -70,11 +70,13 @@ d:\mernproject\
    npm run dev:backend
    npm run dev:frontend
    ```
-5. Run backend tests:
+5. Run the tests and production build:
    ```bash
    npm run test:backend
+   npm --prefix frontend test
+   npm run build:frontend
    ```
 
 ## Documentation
 
-See the `docs/` directory for the full requirements, architecture, database schema, API contract, security design, test plan, and development log.
+See the [API contract](docs/API_CONTRACT.md), [core engine walkthrough](docs/CORE_ENGINE_EXPLAINED.md), and [Phase 6 security review](docs/SECURITY_REVIEW.md).

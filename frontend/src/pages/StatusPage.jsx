@@ -41,7 +41,6 @@ export default function StatusPage() {
               <p className="mt-1 text-lg font-semibold text-emerald-400">
                 {health.database?.status || 'unknown'}
               </p>
-              <p className="text-xs text-slate-500 mt-0.5">{health.database?.database}</p>
             </div>
             <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4">
               <p className="text-xs uppercase tracking-wider text-slate-400">Uptime</p>

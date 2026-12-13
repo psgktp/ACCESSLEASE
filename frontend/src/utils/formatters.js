@@ -31,7 +31,7 @@ export function formatCountdown(remainingSeconds) {
 export function computeRemainingSeconds(expiresAt, nowMs = Date.now()) {
   if (!expiresAt) return 0;
   const diffMs = new Date(expiresAt).getTime() - nowMs;
-  return Math.max(0, Math.floor(diffMs / 1000));
+  return Math.max(0, Math.ceil(diffMs / 1000));
 }
 
 export function shortId(id) {

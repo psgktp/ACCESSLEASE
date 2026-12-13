@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth.js';
-import { auditProtected, requireLease } from '../middleware/requireLease.js';
+import { auditProtected, checkTerminalDenial, requireLease } from '../middleware/requireLease.js';
 import ResourceContent from '../models/ResourceContent.js';
 import { AppError } from '../utils/appError.js';
 import { endpoint } from '../utils/apiInputs.js';
@@ -43,6 +43,7 @@ for (const key of ['system-logs', 'operational-reports', 'app-config']) {
       next(new AppError(405, 'METHOD_NOT_ALLOWED', 'HEAD is not supported on protected records'));
     })
     .get(requireLease(key, 'READ'), readRecords);
+  router.get(`/${key}/denial-check`, checkTerminalDenial(key));
 }
 
 router.patch('/app-config', validateConfigUpdate, requireLease('app-config', 'UPDATE'), protectedOperation(
@@ -51,7 +52,7 @@ router.patch('/app-config', validateConfigUpdate, requireLease('app-config', 'UP
     const record = await ResourceContent.findOneAndUpdate(
       { ...filter, recordKey },
       { $set: { ...changes, updatedBy: req.user._id }, $inc: { version: 1 } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
     if (!record) throw new AppError(404, 'NOT_FOUND', 'Configuration record not found');
     return { record };

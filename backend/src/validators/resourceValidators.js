@@ -3,6 +3,7 @@ import { RESOURCE_PERMISSIONS } from '../models/Resource.js';
 import { AppError } from '../utils/appError.js';
 
 const SLUG_REGEX = /^[a-z0-9-]+$/;
+const POLICY_FIELDS = ['name', 'description', 'allowedPermissions', 'maxDurationMinutes', 'maxUsageLimit', 'isActive'];
 
 export function validateResourceIdParam(req, _res, next) {
   if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -39,6 +40,9 @@ export function validateCreateResource(req, _res, next) {
   }
 
   const errors = [];
+  if (Object.keys(body).some((field) => field !== 'key' && !POLICY_FIELDS.includes(field))) {
+    return next(new AppError(400, 'VALIDATION_ERROR', 'Unexpected resource field'));
+  }
   const key = typeof body.key === 'string' ? body.key.trim().toLowerCase() : '';
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const description = typeof body.description === 'string' ? body.description.trim() : '';
@@ -107,6 +111,9 @@ export function validateUpdateResource(req, _res, next) {
   const body = req.body;
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return next(new AppError(400, 'VALIDATION_ERROR', 'Request body must be a JSON object'));
+  }
+  if (Object.keys(body).some((field) => !POLICY_FIELDS.includes(field))) {
+    return next(new AppError(400, 'VALIDATION_ERROR', 'Unexpected resource field'));
   }
 
   const errors = [];
