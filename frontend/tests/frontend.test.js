@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { apiRequest, configureApiAuth, ApiError } from '../src/services/apiClient.js';
 import { readProtectedResource, updateAppConfig } from '../src/services/protectedResourceService.js';
 import { computeRemainingSeconds, formatCountdown } from '../src/utils/formatters.js';
+import { getDeniedTestConfig } from '../src/utils/workspaceHelpers.js';
 
 describe('Frontend Core Utilities & API Client (Phase 4)', () => {
   it('computes and formats lease countdowns accurately from server timestamps', () => {
@@ -95,5 +96,38 @@ describe('Frontend Core Utilities & API Client (Phase 4)', () => {
       globalThis.fetch = originalFetch;
       configureApiAuth({ getToken: null, onUnauthorized: null });
     }
+  });
+
+  it('selects safe denial-test mode and prevents accidental UPDATE when lease permits UPDATE', () => {
+    // Active lease with UPDATE must return null (disabled)
+    assert.equal(
+      getDeniedTestConfig({
+        isActive: true,
+        hasUpdate: true,
+        resourceKey: 'app-config',
+        isSupportedResource: true,
+      }),
+      null,
+    );
+
+    // Exhausted/inactive READ-only lease must test READ against its own resource (not app-config PATCH)
+    const inactiveOps = getDeniedTestConfig({
+      isActive: false,
+      hasUpdate: false,
+      resourceKey: 'operational-reports',
+      isSupportedResource: true,
+    });
+    assert.equal(inactiveOps.mode, 'read');
+    assert.equal(inactiveOps.targetResourceKey, 'operational-reports');
+
+    // Active READ-only app-config lease tests UPDATE denial
+    const activeReadOnly = getDeniedTestConfig({
+      isActive: true,
+      hasUpdate: false,
+      resourceKey: 'app-config',
+      isSupportedResource: true,
+    });
+    assert.equal(activeReadOnly.mode, 'update');
+    assert.equal(activeReadOnly.targetResourceKey, 'app-config');
   });
 });

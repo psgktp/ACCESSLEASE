@@ -65,3 +65,19 @@ The baseline passed 18 tests. The final suite passed 33 tests in each of two ove
 - Implemented all Administrator pages (`AdminOverviewPage` with Recharts, `AdminRequestsPage`, `AdminLeasesPage`, `AdminResourcesPage`, `AdminUsersPage`, `AdminAuditLogsPage`) and Developer pages (`DeveloperOverviewPage`, `DeveloperResourcesPage`, `DeveloperRequestsPage`, `DeveloperLeasesPage`, `ProtectedWorkspacePage`, `DeveloperHistoryPage`), plus shared `LoginPage`, `RegisterPage`, `ProfilePage`, and `StatusPage`.
 - Added `frontend/tests/frontend.test.js` (3/3 passing), verified `npm --prefix frontend run build`, and verified `npm --prefix backend test` (33/33 passing).
 - Authored `docs/FRONTEND_EXPLAINED.md`.
+
+---
+
+## Phase 5 — Full-Stack Integration and End-to-End Verification
+**Date**: 2026-12-13  
+**Tooling**: Antigravity  
+**Status**: Completed and verified
+
+### Summary of Work
+- Verified Phase 4 baseline (`33/33` backend tests, `3/3` frontend tests, Vite production build, MongoDB connectivity).
+- Executed live browser end-to-end workflows across Developer and Administrator roles (`http://localhost:5173` -> `http://localhost:5000` -> MongoDB `accesslease`):
+  - Request submission & pending cancellation, Admin approval & rejection, 3-operation quota exhaustion (`LEASE_EXHAUSTED`), `READ`-only permission denial (`PERMISSION_DENIED`), real `app-config` `PATCH` persistence (`version: 2`, `logLevel: "WARN"`), manual lease revocation (`LEASE_REVOKED`), and audit log verification.
+  - Responsive layout checks across `1920x1080`, `768x1024`, and `390x844` (including mobile drawer) and Dark/Light themes.
+- Discovered and fixed `ProtectedWorkspacePage.jsx` denial-test ordering (`getDeniedTestConfig` in `frontend/src/utils/workspaceHelpers.js`) so inactive `READ`-only leases test against their own resource (`LEASE_EXHAUSTED`/`LEASE_REVOKED`) and active `UPDATE` leases cannot accidentally trigger `executeDeniedTest`.
+- Added regression test in `frontend/tests/frontend.test.js` (`4/4` passing); re-ran `npm --prefix backend test` (`33/33` passing) and `npm --prefix frontend run build` (passed).
+- Captured host-verified screenshots in `docs/screenshots/` and authored `docs/INTEGRATION_TEST_REPORT.md`.

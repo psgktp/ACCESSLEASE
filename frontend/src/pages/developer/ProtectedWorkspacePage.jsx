@@ -26,6 +26,7 @@ import { EmptyState } from '../../components/EmptyState.jsx';
 import { ErrorState } from '../../components/ErrorState.jsx';
 import { FormField } from '../../components/FormField.jsx';
 import { formatDateTime, getId, shortId } from '../../utils/formatters.js';
+import { getDeniedTestConfig } from '../../utils/workspaceHelpers.js';
 
 export function ProtectedWorkspacePage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -105,6 +106,9 @@ export function ProtectedWorkspacePage() {
   const isActive = selectedLease?.effectiveState === 'ACTIVE';
   const hasRead = selectedLease?.permissions?.includes('READ');
   const hasUpdate = selectedLease?.permissions?.includes('UPDATE');
+  const deniedTestConfig = selectedLease
+    ? getDeniedTestConfig({ isActive, hasUpdate, resourceKey, isSupportedResource })
+    : null;
 
   const syncConfigFormFromRecords = (records) => {
     const target = (records || []).find((r) => r.recordKey === recordKey) || records?.[0];
@@ -203,23 +207,16 @@ export function ProtectedWorkspacePage() {
   };
 
   const executeDeniedTest = async () => {
-    if (!selectedLease || operating) return;
+    if (!selectedLease || operating || !deniedTestConfig) return;
     setOperating(true);
     try {
-      let res;
-      if (!hasUpdate) {
-        // Real backend request testing UPDATE without UPDATE permission (or inactive lease)
-        res = await updateAppConfig(getId(selectedLease), {
-          recordKey: 'runtime-settings',
-          payload: { logLevel: 'INFO' },
-        });
-      } else {
-        // Inactive/expired/exhausted/revoked lease READ test
-        res = await readProtectedResource(
-          isSupportedResource ? resourceKey : 'app-config',
-          getId(selectedLease),
-        );
-      }
+      const res =
+        deniedTestConfig.mode === 'read'
+          ? await readProtectedResource(deniedTestConfig.targetResourceKey, getId(selectedLease))
+          : await updateAppConfig(getId(selectedLease), {
+              recordKey: 'runtime-settings',
+              payload: { logLevel: 'INFO' },
+            });
       setAuthResponse({
         status: 200,
         ok: true,
@@ -413,7 +410,7 @@ export function ProtectedWorkspacePage() {
                             : `Read ${selectedLease.resource?.name} (Consumes 1 Quota)`}
                         </button>
 
-                        {(!hasUpdate || !isActive) && (
+                        {deniedTestConfig && (
                           <button
                             type="button"
                             disabled={operating}
@@ -421,9 +418,7 @@ export function ProtectedWorkspacePage() {
                             className="inline-flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs font-semibold text-red-500 hover:bg-red-500/20 disabled:opacity-40"
                           >
                             <ShieldAlert className="h-3.5 w-3.5" />
-                            {!hasUpdate
-                              ? 'Test Denied UPDATE (Real Backend Check)'
-                              : 'Test Denied Request on Inactive Lease'}
+                            {deniedTestConfig.label}
                           </button>
                         )}
                       </div>
