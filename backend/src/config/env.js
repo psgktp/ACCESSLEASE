@@ -1,12 +1,29 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 
-dotenv.config();
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
+const nodeEnv = process.env.NODE_ENV || 'development';
+const jwtSecret = process.env.JWT_SECRET;
+
+if (!jwtSecret || jwtSecret.length < 32) {
+  throw new Error(
+    'Invalid configuration: JWT_SECRET environment variable must be set and at least 32 characters long.',
+  );
+}
 
 const config = {
-  nodeEnv: process.env.NODE_ENV || 'development',
+  nodeEnv,
   port: Number(process.env.PORT) || 5000,
   mongodbUri: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/accesslease',
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+  jwtSecret,
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '1h',
+  bcryptSaltRounds: Math.min(Math.max(Number(process.env.BCRYPT_SALT_ROUNDS) || 10, 10), 14),
+  authRateLimitWindowMs: Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
+  authRateLimitMax: Number(process.env.AUTH_RATE_LIMIT_MAX) || 20,
 };
 
 export default config;

@@ -73,4 +73,8 @@ Every security-relevant action writes an `AuditLog` entry:
 - Lease revoked.
 - Protected resource operation admitted or denied (with denial reason).
 
-Secrets (`password`, `passwordHash`, `JWT_SECRET`, `Authorization` headers) are strictly excluded from `AuditLog.metadata` and server logs.
+Secrets (`password`, `passwordHash`, `JWT_SECRET`, `Authorization` headers) are strictly excluded from `AuditLog.metadata` and server logs via recursive key sanitization in `auditService.js`.
+
+### Audit-Write Failure Handling
+- `recordAuditEvent()` catches persistence errors, logs a structured diagnostic message to `stderr` (`[AuditLog] Failed to record audit event`), and returns `null` rather than throwing internal database errors to the client or crashing the primary request.
+- Audit records are append-only in the API surface: no `PATCH`, `PUT`, or `DELETE` endpoints are exposed for `auditlogs`. (Note: MongoDB collection-level permissions in local dev do not enforce cryptographic immutability.)

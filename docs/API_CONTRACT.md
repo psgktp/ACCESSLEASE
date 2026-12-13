@@ -82,8 +82,19 @@ Base URL: `/api/v1`
 ### `GET /api/v1/users`
 - **Auth**: Bearer JWT | **Role**: `ADMIN`
 - **Query**: `?role=DEVELOPER&isActive=true&page=1&limit=20`
-- **200 OK**: List of users (`passwordHash` excluded).
+- **200 OK**: Paginated list of users (`passwordHash` excluded).
 - **401 / 403**
+
+### `GET /api/v1/users/:id`
+- **Auth**: Bearer JWT | **Role**: `ADMIN`
+- **200 OK**: Single user metadata (`passwordHash` excluded).
+- **400 / 401 / 403 / 404**
+
+### `PATCH /api/v1/users/:id/status`
+- **Auth**: Bearer JWT | **Role**: `ADMIN`
+- **Body**: `{ "isActive": false }` (`role` modifications are rejected with `403 FORBIDDEN`; self-deactivation is rejected with `400 VALIDATION_ERROR`).
+- **200 OK**: Updated user metadata.
+- **400 / 401 / 403 / 404**
 
 ---
 
@@ -91,11 +102,23 @@ Base URL: `/api/v1`
 
 ### `GET /api/v1/resources`
 - **Auth**: Bearer JWT (`ADMIN`, `DEVELOPER`)
-- **200 OK**: Active protected resources catalog (`key`, `name`, `description`, `allowedPermissions`, `maxDurationMinutes`, `maxUsageLimit`).
+- **Behavior**: `ADMIN` sees all resources (active and inactive); `DEVELOPER` sees only active resources (`isActive: true`). Returns metadata only, never `ResourceContent`.
+- **200 OK**: Array of resource metadata objects.
 
 ### `GET /api/v1/resources/:id`
 - **Auth**: Bearer JWT (`ADMIN`, `DEVELOPER`)
-- **200 OK** / **404 Not Found**
+- **Behavior**: `DEVELOPER` receives `404` for inactive resources. Metadata only.
+- **200 OK** / **400 / 404**
+
+### `POST /api/v1/resources`
+- **Auth**: Bearer JWT | **Role**: `ADMIN`
+- **Body**: `{ "key": "system-logs", "name": "System Logs", "description": "...", "allowedPermissions": ["READ"], "maxDurationMinutes": 60, "maxUsageLimit": 25, "isActive": true }`
+- **201 Created** / **400 / 401 / 403 / 409**
+
+### `PATCH /api/v1/resources/:id`
+- **Auth**: Bearer JWT | **Role**: `ADMIN`
+- **Body** (explicit allowlist): `{ "name", "description", "allowedPermissions", "maxDurationMinutes", "maxUsageLimit", "isActive" }`
+- **200 OK** / **400 / 401 / 403 / 404**
 
 ---
 

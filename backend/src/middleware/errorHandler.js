@@ -5,11 +5,52 @@ import { sendError } from '../utils/apiResponse.js';
  */
 // eslint-disable-next-line no-unused-vars
 export function errorHandler(err, req, res, next) {
+  if (err.type === 'entity.parse.failed') {
+    return sendError(res, {
+      statusCode: 400,
+      code: 'INVALID_JSON',
+      message: 'Malformed JSON request body',
+    });
+  }
+
+  if (err.name === 'ValidationError') {
+    const details = Object.values(err.errors || {}).map((e) => ({
+      field: e.path,
+      message: e.message,
+    }));
+    return sendError(res, {
+      statusCode: 400,
+      code: 'VALIDATION_ERROR',
+      message: 'Request validation failed',
+      details,
+    });
+  }
+
+  if (err.name === 'CastError') {
+    return sendError(res, {
+      statusCode: 400,
+      code: 'INVALID_ID',
+      message: `Invalid identifier for ${err.path || 'parameter'}`,
+    });
+  }
+
+  if (err.code === 11000) {
+    const duplicateFields = Object.keys(err.keyPattern || {});
+    return sendError(res, {
+      statusCode: 409,
+      code: 'CONFLICT',
+      message: duplicateFields.length
+        ? `Duplicate value for ${duplicateFields.join(', ')}`
+        : 'Resource already exists',
+    });
+  }
+
   const statusCode = err.statusCode || 500;
-  const code = err.code || 'INTERNAL_ERROR';
-  const message = statusCode >= 500 && process.env.NODE_ENV === 'production'
-    ? 'Internal server error'
-    : err.message || 'Internal server error';
+  const code = typeof err.code === 'string' ? err.code : 'INTERNAL_ERROR';
+  const message =
+    statusCode >= 500 && process.env.NODE_ENV === 'production'
+      ? 'Internal server error'
+      : err.message || 'Internal server error';
 
   if (statusCode >= 500) {
     console.error('[ErrorHandler]', err);

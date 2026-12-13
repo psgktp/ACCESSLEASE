@@ -3,6 +3,8 @@
 Database: `accesslease` (MongoDB v8.x via Mongoose ODM).
 All collections use `timestamps: true` (`createdAt`, `updatedAt`) unless noted otherwise (e.g., `auditlogs` uses immutable `createdAt`).
 
+> **Phase 2 Implementation Note**: All six Mongoose models (`User`, `Resource`, `AccessRequest`, `AccessLease`, `AuditLog`, `ResourceContent`) are implemented under `backend/src/models/`, along with an idempotent seed script (`npm --prefix backend run seed`) that reads `SEED_ADMIN_PASSWORD` and `SEED_DEV_PASSWORD` from environment variables.
+
 ---
 
 ## 1. `users`

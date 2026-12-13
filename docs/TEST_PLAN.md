@@ -13,7 +13,13 @@
 - Unknown route returns `404` with `{ success: false, error: { code: "NOT_FOUND" } }`.
 - Frontend `npm run build` compiles cleanly with Vite.
 
-### Phase 2 (Authentication & RBAC)
+### Phase 2 (Authentication, RBAC, Resources & Database — Implemented & Passing)
+- `backend/tests/auth.test.js`: Developer registration, duplicate email (`409`), invalid email/password (`400`), admin role injection attempt (`403`), login success/failure/nonexistent account (`401` + secret-free `AuditLog`), JWT missing/invalid/expired/inactive account (`401`), `/auth/me`.
+- `backend/tests/rbac.test.js`: `ADMIN` user listing (`passwordHash` excluded), `DEVELOPER` blocked (`403`), role modification blocked (`403`), `ADMIN` status toggle & self-deactivation guard (`400`).
+- `backend/tests/resources.test.js`: `ADMIN` resource create/update, invalid config (`400`), duplicate slug (`409`), `DEVELOPER` blocked (`403`), active/inactive visibility policy, `ResourceContent` never exposed by catalog APIs.
+- `backend/tests/database.test.js`: Idempotent `seedDatabase()`, `AccessLease` unique `requestId` index & `expiresAt > startsAt` validation, `AuditLog` metadata secret sanitization.
+- Each suite runs against an isolated `accesslease_test_<suite>` database and drops it in `after()`.
+- *(Original Phase 2 baseline targets:)*
 - Password hashing with `bcryptjs` (plaintext never stored or returned).
 - Register always forces `DEVELOPER` role even if `role: "ADMIN"` is sent.
 - Login returns valid JWT; invalid password returns `401` and writes `AuditLog`.
