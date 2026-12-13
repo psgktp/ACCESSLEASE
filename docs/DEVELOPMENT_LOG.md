@@ -48,3 +48,20 @@ Codex verified the Phase 2 baseline, implemented the Phase 3 request and approva
 Codex added MongoDB integration tests for concurrent approvals and usage, partial failures, revocation, access and tenant boundaries, configuration persistence, audit behavior, and dashboards. The test helper now assigns a random database per suite invocation and checks its exact identity at cleanup. JWT claim validation, bcrypt registration-length checks, and error redaction were tightened during the review.
 
 The baseline passed 18 tests. The final suite passed 33 tests in each of two overlapping runs. The Vite build and live HTTP walkthrough also passed. The walkthrough used isolated accounts created with the development seed script because the existing development credentials were unavailable. See [Test Plan](TEST_PLAN.md) for the scenarios and [Core Engine Explained](CORE_ENGINE_EXPLAINED.md) for the implementation walk-through.
+
+---
+
+## Phase 4 — Frontend and UI/UX Implementation
+**Date**: 2026-12-13  
+**Tooling**: Antigravity  
+**Status**: Completed and verified
+
+### Summary of Work
+- Installed `react-router-dom`, `lucide-react`, and `recharts` in `frontend/`.
+- Configured dark slate (default) and light slate theme tokens in `tailwind.config.js` and `styles/index.css` with `ThemeContext` persisting only theme preference in `localStorage`.
+- Built in-memory `AuthContext` (JWT kept strictly in memory, `Authorization: Bearer` injection, `401` session-expiry handling) and `ToastContext`.
+- Built Fetch API service modules (`apiClient.js`, `authService.js`, `userService.js`, `resourceService.js`, `requestService.js`, `leaseService.js`, `protectedResourceService.js`, `auditService.js`, `dashboardService.js`).
+- Built reusable UI components (`Sidebar`, `Topbar`, `PageHeader`, `StatCard`, `StatusBadge`, `PermissionLabel`, `DataTable`, `Pagination`, `Modal`, `ConfirmationDialog`, `FormField`, `UsageProgress`, `LeaseCountdown`, `AccessRequestModal`, `ProtectedRoute`, `AppLayout`).
+- Implemented all Administrator pages (`AdminOverviewPage` with Recharts, `AdminRequestsPage`, `AdminLeasesPage`, `AdminResourcesPage`, `AdminUsersPage`, `AdminAuditLogsPage`) and Developer pages (`DeveloperOverviewPage`, `DeveloperResourcesPage`, `DeveloperRequestsPage`, `DeveloperLeasesPage`, `ProtectedWorkspacePage`, `DeveloperHistoryPage`), plus shared `LoginPage`, `RegisterPage`, `ProfilePage`, and `StatusPage`.
+- Added `frontend/tests/frontend.test.js` (3/3 passing), verified `npm --prefix frontend run build`, and verified `npm --prefix backend test` (33/33 passing).
+- Authored `docs/FRONTEND_EXPLAINED.md`.
