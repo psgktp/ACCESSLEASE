@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-On 2026-12-13, Codex reviewed the clean Phase 5 checkpoint `83e0f7d` against the application, existing documentation, locked dependencies, MongoDB, and live browser behavior. Review covered authentication, all registered routes, request and lease workflows, protected operations, request validation, data exposure, audit, frontend state, dashboards, and repository history. Baseline results were 33 backend and four frontend tests passing. Standalone MongoDB 8.3.4 responded and contained three resources and seven content records. Vite built an 841.00 kB initial JavaScript chunk (242.78 kB gzip).
+On 2026-12-13, Codex reviewed the clean Phase 5 checkpoint `80a0f8b` against the application, existing documentation, locked dependencies, MongoDB, and live browser behavior. Review covered authentication, all registered routes, request and lease workflows, protected operations, request validation, data exposure, audit, frontend state, dashboards, and repository history. Baseline results were 33 backend and four frontend tests passing. Standalone MongoDB 8.3.4 responded and contained three resources and seven content records. Vite built an 841.00 kB initial JavaScript chunk (242.78 kB gzip).
 
 ## Route authorization inventory
 

@@ -90,7 +90,7 @@ The final suite passed 41 backend and seven frontend tests. Both npm audits repo
 
 ## Phase 8 — Final verification and regression testing
 
-On 2026-12-14, Codex compared the three uncommitted Phase 7 Code0 files with Phase 6 checkpoint `182cf9b`. The review verified shared duration bounds and explicit null handling, enforcement of a lowered resource cap at approval, all five millisecond boundary cases, and consistent authorization errors. Codex preserved the reviewed changes in local Phase 7 commit `068aa33`.
+On 2026-12-14, Codex compared the three uncommitted Phase 7 Code0 files with Phase 6 checkpoint `5bd5e7b`. The review verified shared duration bounds and explicit null handling, enforcement of a lowered resource cap at approval, all five millisecond boundary cases, and consistent authorization errors. Codex preserved the reviewed changes in local Phase 7 commit `98f5cfc`.
 
 After a successful MongoDB ping, Codex ran the backend suite with the existing isolated, guarded test databases. All 45 backend and seven frontend tests passed with zero failures, cancellations, skips, or TODOs. Concurrent quota, approval, revocation, and configuration-write assertions passed. Post-test database checks found no remaining test databases and matching development collection counts. The frontend production build and Git whitespace checks passed. Both npm audits returned zero findings.
 
@@ -106,7 +106,7 @@ Codex checked the Git inventory, environment templates and ignore rules, lockfil
 **Status**: Completed locally (awaiting user approval to push to GitHub)
 
 ### Summary of Work
-- Preserved original Phase 7 Code0 conversation transcript in `docs/evidence/CODE0_CONVERSATION.txt` and authored `docs/CODE0_DEVELOPMENT_LOG.md` documenting all three Code0 activities with clear separation between Code0-reported results, developer-executed actions, and Phase 8 Codex verification (`bf0768c`).
+- Preserved original Phase 7 Code0 conversation transcript in `docs/evidence/CODE0_CONVERSATION.txt` and authored `docs/CODE0_DEVELOPMENT_LOG.md` documenting all three Code0 activities with clear separation between Code0-reported results, developer-executed actions, and Phase 8 Codex verification (`4336591`).
 - Captured 7 additional genuine browser screenshots (Admin Overview, Admin Approval Dialog, Resource Catalog, Developer Overview, Protected Resource Read, Usage Exhaustion Denial, Admin Audit Logs) under `docs/screenshots/` alongside the 4 existing Phase 5 screenshots (11 total).
 - Rewrote root `README.md` with full introduction, technical differentiators, actual stack versions, Mermaid architecture/workflow/sequence diagrams, database overview, reproducible cross-platform setup using `https://github.com/psgktp/ACCESSLEASE.git`, demonstration accounts/usage, API summary, testing results, screenshot gallery, AI-assisted development experience, known limitations, and future enhancements.
 - Created `docs/DEMO_GUIDE.md` (3–5 minute walkthrough) and `docs/SUBMISSION_CHECKLIST.md` mapping all assessment requirements.

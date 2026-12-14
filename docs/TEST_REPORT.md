@@ -4,7 +4,7 @@
 
 **Status** Local verification complete. Ready for Phase 9 evidence collection.
 
-**Baseline** Phase 6 checkpoint `182cf9b`. The three Phase 7 Code0 changes were present in the working tree and were reviewed and preserved in local commit `068aa33`. The Phase 8 report and development log are in a separate documentation commit.
+**Baseline** Phase 6 checkpoint `5bd5e7b`. The three Phase 7 Code0 changes were present in the working tree and were reviewed and preserved in local commit `98f5cfc`. The Phase 8 report and development log are in a separate documentation commit.
 
 ## Environment and database safety
 
@@ -18,11 +18,11 @@ On Windows, the npm commands below were executed through `npm.cmd`.
 
 | Command | Outcome |
 | --- | --- |
-| `git status --short --branch`, `git log --oneline`, `git diff 182cf9b` | Reviewed the local history and all three changed files |
+| `git status --short --branch`, `git log --oneline`, `git diff 5bd5e7b` | Reviewed the local history and all three changed files |
 | `npm --prefix backend test` | 45 passed across six suites. 0 failed, 0 cancelled, 0 skipped, 0 TODO |
 | `npm --prefix frontend test` | 7 passed across one suite. 0 failed, 0 cancelled, 0 skipped, 0 TODO |
 | `npm --prefix frontend run build` | Exit 0. Vite transformed 2,906 modules and emitted `frontend/dist`. The main JavaScript chunk was 395.17 kB and the largest chunk was 439.34 kB |
-| `git diff --check`, `git diff --cached --check`, `git diff --check 182cf9b` | Passed. Git reported line-ending conversion notices for the original unstaged Code0 files |
+| `git diff --check`, `git diff --cached --check`, `git diff --check 5bd5e7b` | Passed. Git reported line-ending conversion notices for the original unstaged Code0 files |
 | `npm --prefix backend audit --json`, `npm --prefix frontend audit --json` | Both exited 0 and reported zero known advisories at every severity |
 | `npm --prefix backend ls --depth=0`, `npm --prefix frontend ls --depth=0` | Installed direct dependency versions matched their lockfiles. A Node.js comparison also confirmed the direct dependency declarations in both manifests match the lockfile roots |
 

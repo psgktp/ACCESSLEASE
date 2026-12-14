@@ -4,15 +4,15 @@ This document records the mandatory **Frigga Code0** (`CodeZero`) development ac
 
 - **Tooling & Provider**: Frigga Code0 (VS Code extension interface) configured with **Codex** as the AI provider.
 - **Original Conversation Evidence**: [docs/evidence/CODE0_CONVERSATION.txt](evidence/CODE0_CONVERSATION.txt) (preserved verbatim).
-- **Phase 7 Git Checkpoint**: `068aa33` (`Phase 7: Preserve Code0 duration and lease denial changes`).
-- **Phase 8 Independent Verification Checkpoint**: `bf0768c` (`Phase 8: Record independent verification and regression results`).
+- **Phase 7 Git Checkpoint**: `98f5cfc` (`Phase 7: Preserve Code0 duration and lease denial changes`).
+- **Phase 8 Independent Verification Checkpoint**: `4336591` (`Phase 8: Record independent verification and regression results`).
 
 > [!NOTE]
 > **Attribution & Verification Separation**
 > To maintain accurate engineering provenance, this log explicitly separates:
 > 1. **Results reported by Code0** during the VS Code session.
 > 2. **Actions personally executed by the developer** (such as starting the local MongoDB service and confirming the suite locally).
-> 3. **Independent verification assisted by Codex** during Phase 8 (`bf0768c`), documented in [TEST_REPORT.md](TEST_REPORT.md).
+> 3. **Independent verification assisted by Codex** during Phase 8 (`4336591`), documented in [TEST_REPORT.md](TEST_REPORT.md).
 
 ---
 
@@ -59,7 +59,7 @@ Verify that `requestInput` and `approvalInput` enforce integer-only duration bou
 ### Verification Method & Outcome
 1. **Reported by Code0**: The 48 temporary direct validator assertions and mocked service checks passed, and `git diff --check` passed. However, the full backend test run **failed to complete database-backed tests** (3 passed, 40 cancelled) because MongoDB was not running on `127.0.0.1:27017` at that moment.
 2. **Developer action**: The developer started the local MongoDB service and verified the backend test suite locally (**43 backend tests passed**).
-3. **Independent Phase 8 verification (`bf0768c`)**: Codex re-verified `MIN_DURATION_MINUTES` / `MAX_DURATION_MINUTES`, explicit `null` handling in `requestInput` and `approvalInput`, and the full HTTP integration tests against isolated MongoDB storage.
+3. **Independent Phase 8 verification (`4336591`)**: Codex re-verified `MIN_DURATION_MINUTES` / `MAX_DURATION_MINUTES`, explicit `null` handling in `requestInput` and `approvalInput`, and the full HTTP integration tests against isolated MongoDB storage.
 
 ### Remaining Limitations
 - JSON numbers such as `1.0` and `1e0` parse to the integer `1` in JavaScript and are accepted as 1 minute.
@@ -109,7 +109,7 @@ Ensure deterministic test coverage of the half-open time window `startsAt <= now
 
 ### Verification Method & Outcome
 1. **Reported by Code0**: `npm.cmd run test:backend` passed **43 backend tests** (including Activity 1 and Activity 2 changes), and `git diff --check` passed.
-2. **Independent Phase 8 verification (`bf0768c`)**: Codex re-ran the MongoDB-backed suite and confirmed all five fixed-timestamp evaluations (`0, 1, 1, 0, 0`) and zero quota consumption after expiration.
+2. **Independent Phase 8 verification (`4336591`)**: Codex re-ran the MongoDB-backed suite and confirmed all five fixed-timestamp evaluations (`0, 1, 1, 0, 0`) and zero quota consumption after expiration.
 
 ---
 
@@ -159,7 +159,7 @@ Verify denial status codes, fixed error messages, non-disclosure of foreign leas
 
 ### Verification Method & Outcome
 1. **Reported by Code0**: `npm.cmd run test:backend` passed **45 backend tests** against local MongoDB, and `git diff --check` passed.
-2. **Independent Phase 8 verification (`bf0768c`)**: Codex reviewed the diff against `182cf9b`, preserved the three modified files in commit `068aa33`, and independently ran all **45 backend tests** across 6 suites (0 failed, 0 cancelled, 0 skipped) plus **7 frontend tests** (52 total passing tests).
+2. **Independent Phase 8 verification (`4336591`)**: Codex reviewed the diff against `5bd5e7b`, preserved the three modified files in commit `98f5cfc`, and independently ran all **45 backend tests** across 6 suites (0 failed, 0 cancelled, 0 skipped) plus **7 frontend tests** (52 total passing tests).
 
 ### Remaining Limitations
 - Near a time boundary, `requireLease`'s diagnostic follow-up read after `consumeUsage` declines admission can observe a slightly later timestamp than MongoDB's atomic `$$NOW` admission check.
