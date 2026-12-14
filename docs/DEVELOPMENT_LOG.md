@@ -87,3 +87,11 @@ The baseline passed 18 tests. The final suite passed 33 tests in each of two ove
 On 2026-12-13, Codex independently verified the Phase 5 baseline and reviewed the backend authorization and browser workflows. Codex fixed unsafe denial demonstration behavior, stale session and workspace responses, the countdown boundary, configuration field handling, validation and pagination gaps, and the default JWT placeholder. Codex updated the MongoDB driver through Mongoose and split chart-heavy dashboard code from the initial bundle.
 
 The final suite passed 41 backend and seven frontend tests. Both npm audits reported zero findings. Codex verified simultaneous accounts, natural lease expiry, JWT expiry, and backend offline feedback in real browser tabs against temporary loopback services and isolated MongoDB storage. See [Security Review](SECURITY_REVIEW.md) for evidence and Code0 candidates.
+
+## Phase 8 — Final verification and regression testing
+
+On 2026-12-14, Codex compared the three uncommitted Phase 7 Code0 files with Phase 6 checkpoint `182cf9b`. The review verified shared duration bounds and explicit null handling, enforcement of a lowered resource cap at approval, all five millisecond boundary cases, and consistent authorization errors. Codex preserved the reviewed changes in local Phase 7 commit `068aa33`.
+
+After a successful MongoDB ping, Codex ran the backend suite with the existing isolated, guarded test databases. All 45 backend and seven frontend tests passed with zero failures, cancellations, skips, or TODOs. Concurrent quota, approval, revocation, and configuration-write assertions passed. Post-test database checks found no remaining test databases and matching development collection counts. The frontend production build and Git whitespace checks passed. Both npm audits returned zero findings.
+
+Codex checked the Git inventory, environment templates and ignore rules, lockfiles, seed coverage, startup scripts, and four existing screenshots. Phase 8 used automated tests and existing browser evidence. The review found no product defect requiring a fix. The [Phase 8 test report](TEST_REPORT.md) records the results, known limitations, and readiness for Phase 9. The original Code0 conversation evidence remains pending for Phase 9.
