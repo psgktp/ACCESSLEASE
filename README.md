@@ -204,7 +204,7 @@ See [docs/DATABASE_DESIGN.md](docs/DATABASE_DESIGN.md) for full schema definitio
 ## Installation and Setup
 
 ### Prerequisites
-- **Node.js** (v20+ recommended; verified on v26.13.1) and **npm**
+- **Node.js** (`>=20.19.0` or `>=22.0.0` per locked Mongoose and Vite engines; verified on `v26.13.1`) and **npm**
 - **MongoDB** (v7+ or v8+; verified on v8.3.4) running locally on `127.0.0.1:27017` (or a reachable MongoDB URI)
 - **Git**
 
