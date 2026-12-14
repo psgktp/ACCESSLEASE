@@ -232,4 +232,31 @@ describe('Authentication API (Phase 2)', () => {
     assert.equal(inactiveRes.status, 401);
     assert.equal(inactiveRes.body.error.code, 'ACCOUNT_INACTIVE');
   });
+
+  it('issues 7d JWT for ADMIN and 1d JWT for DEVELOPER', async () => {
+    const devReg = await request(app).post('/api/v1/auth/register').send({
+      name: 'Dev Timing',
+      email: 'devtiming@example.com',
+      password: 'StrongPassword123!',
+    });
+    assert.equal(devReg.status, 201);
+    const devPayload = jwt.verify(devReg.body.data.token, config.jwtSecret, { algorithms: ['HS256'] });
+    assert.equal(devPayload.exp - devPayload.iat, 86400);
+
+    const adminReg = await request(app).post('/api/v1/auth/register').send({
+      name: 'Admin Timing',
+      email: 'admintiming@example.com',
+      password: 'StrongPassword123!',
+    });
+    assert.equal(adminReg.status, 201);
+    await User.findByIdAndUpdate(adminReg.body.data.user.id, { role: 'ADMIN' });
+
+    const adminLogin = await request(app).post('/api/v1/auth/login').send({
+      email: 'admintiming@example.com',
+      password: 'StrongPassword123!',
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminPayload = jwt.verify(adminLogin.body.data.token, config.jwtSecret, { algorithms: ['HS256'] });
+    assert.equal(adminPayload.exp - adminPayload.iat, 7 * 86400);
+  });
 });

@@ -18,6 +18,7 @@ function formatUser(userDoc) {
 }
 
 function signToken(userDoc) {
+  const expiresIn = userDoc.role === 'ADMIN' ? config.jwtAdminExpiresIn : config.jwtExpiresIn;
   return jwt.sign(
     {
       sub: userDoc._id.toString(),
@@ -26,7 +27,7 @@ function signToken(userDoc) {
     config.jwtSecret,
     {
       algorithm: 'HS256',
-      expiresIn: config.jwtExpiresIn,
+      expiresIn,
     },
   );
 }
