@@ -1,6 +1,9 @@
 import { RESOURCE_PERMISSIONS } from '../models/Resource.js';
 import { allowFields, choice, integer, invalid, objectId, textField } from '../utils/apiInputs.js';
 
+const MIN_DURATION_MINUTES = 1;
+const MAX_DURATION_MINUTES = 1440;
+
 function permissions(value) {
   if (!Array.isArray(value) || !value.length || value.length > RESOURCE_PERMISSIONS.length ||
       new Set(value).size !== value.length || value.some((entry) => !RESOURCE_PERMISSIONS.includes(entry))) {
@@ -14,7 +17,9 @@ export function requestInput(body) {
   return {
     resourceId: objectId(body.resourceId),
     requestedPermissions: permissions(body.requestedPermissions),
-    requestedDurationMinutes: integer(body.requestedDurationMinutes, 1, 1440, 'requestedDurationMinutes'),
+    requestedDurationMinutes: integer(
+      body.requestedDurationMinutes, MIN_DURATION_MINUTES, MAX_DURATION_MINUTES, 'requestedDurationMinutes',
+    ),
     requestedMaxUsage: integer(body.requestedMaxUsage, 1, 1000, 'requestedMaxUsage'),
     reason: textField(body.reason, 10, 500, 'reason'),
   };
@@ -25,7 +30,9 @@ export function approvalInput(body) {
   const input = {};
   if (Object.hasOwn(body, 'approvedPermissions')) input.permissions = permissions(body.approvedPermissions);
   if (Object.hasOwn(body, 'approvedDurationMinutes')) {
-    input.durationMinutes = integer(body.approvedDurationMinutes, 1, 1440, 'approvedDurationMinutes');
+    input.durationMinutes = integer(
+      body.approvedDurationMinutes, MIN_DURATION_MINUTES, MAX_DURATION_MINUTES, 'approvedDurationMinutes',
+    );
   }
   if (Object.hasOwn(body, 'approvedMaxUsage')) input.maxUsage = integer(body.approvedMaxUsage, 1, 1000, 'approvedMaxUsage');
   if (Object.hasOwn(body, 'reviewNote')) input.reviewNote = textField(body.reviewNote, 0, 500, 'reviewNote');

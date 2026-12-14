@@ -148,6 +148,47 @@ describe('Phase 3 authorization engine', () => {
     assert.equal(rejected.body.data.status, 'REJECTED');
   });
 
+  it('enforces duration boundaries for requests and approvals and rejects null approval duration', async () => {
+    await Resource.updateOne({ _id: logs._id }, { maxDurationMinutes: 1440 });
+
+    for (const duration of [0, 1441]) {
+      const result = await submit({ requestedDurationMinutes: duration });
+      expectError(result, 400, 'VALIDATION_ERROR');
+      assert.match(result.body.error.message, /^requestedDurationMinutes must be an integer/);
+    }
+
+    const maxRequestId = await pending({ requestedDurationMinutes: 1440 });
+    for (const duration of [0, 1441, null]) {
+      const result = await approve(maxRequestId, { approvedDurationMinutes: duration });
+      expectError(result, 400, 'VALIDATION_ERROR');
+      assert.match(result.body.error.message, /^approvedDurationMinutes must be an integer/);
+    }
+
+    const minRequestId = await pending({ requestedDurationMinutes: 1 });
+    for (const [id, duration] of [[minRequestId, 1], [maxRequestId, 1440]]) {
+      const result = await approve(id, { approvedDurationMinutes: duration });
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+      assert.equal(result.body.data.request.requestedDurationMinutes, duration);
+      assert.equal(result.body.data.request.approvedTerms.durationMinutes, duration);
+    }
+  });
+
+  it('enforces a reduced resource duration limit when approving a pending request', async () => {
+    const id = await pending({ requestedDurationMinutes: 20 });
+    await Resource.updateOne({ _id: logs._id }, { maxDurationMinutes: 10 });
+
+    expectError(await approve(id), 400, 'VALIDATION_ERROR');
+    expectError(await approve(id, { approvedDurationMinutes: 11 }), 400, 'VALIDATION_ERROR');
+    assert.equal((await AccessRequest.findById(id)).status, 'PENDING');
+    assert.equal(await AccessLease.countDocuments({ requestId: id }), 0);
+
+    const result = await approve(id, { approvedDurationMinutes: 10 });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(result.body.data.request.approvedTerms.durationMinutes, 10);
+    const { startsAt, expiresAt } = result.body.data.lease;
+    assert.equal(Date.parse(expiresAt) - Date.parse(startsAt), 10 * 60_000);
+  });
+
   it('concurrent approvals create one lease, and retries preserve counters and fixed terms', async () => {
     const id = await pending();
     const secondReviewer = await User.create({ ...admin, email: 'second-admin@example.com' });
@@ -330,6 +371,51 @@ describe('Phase 3 authorization engine', () => {
     assert.equal(await AuditLog.countDocuments({ action: 'LEASE_REVOKED' }), 1);
   });
 
+  it('preserves denial precedence for overlapping lease conditions without spending quota', async () => {
+    const now = Date.now();
+    const expired = { expiresAt: new Date(now - 1_000) };
+    const scheduled = { startsAt: new Date(now + 3_600_000), expiresAt: new Date(now + 3_660_000) };
+    const noReadPermission = { permissions: ['UPDATE'] };
+    const cases = [
+      [{ ...expired, ...noReadPermission, revokedAt: new Date(now) }, 'LEASE_REVOKED', 'LEASE_REVOKED'],
+      [{ ...expired, ...noReadPermission }, 'LEASE_EXPIRED', 'LEASE_EXPIRED'],
+      [{ ...scheduled, ...noReadPermission }, 'PERMISSION_DENIED', 'LEASE_EXHAUSTED'],
+      [scheduled, 'LEASE_EXHAUSTED', 'LEASE_EXHAUSTED'],
+    ];
+
+    for (const [overrides, operationCode, diagnosticCode] of cases) {
+      const lease = await grant({ resourceId: settings._id, usedCount: 5, ...overrides });
+      expectError(await read(lease, owner, 'app-config'), 403, operationCode);
+      const diagnostic = await apiRequest('get', '/protected/app-config/denial-check', owner, undefined, lease._id);
+      expectError(diagnostic, 403, diagnosticCode);
+
+      const stored = await AccessLease.findById(lease._id);
+      assert.equal(stored.usedCount, lease.usedCount);
+      assert.equal(stored.lastUsedAt, lease.lastUsedAt);
+      assert.equal(await AuditLog.countDocuments({
+        action: 'RESOURCE_ACCESS_DENIED', reason: operationCode, leaseId: lease._id,
+      }), 1);
+      assert.equal(await AuditLog.countDocuments({
+        action: 'LEASE_DENIAL_CONFIRMED', reason: diagnosticCode, leaseId: lease._id,
+      }), 1);
+    }
+    assert.equal(await AuditLog.countDocuments({ action: 'RESOURCE_ACCESS_ADMITTED' }), 0);
+  });
+
+  it('checks selectors and resource policy before a lease denial without spending quota', async () => {
+    const lease = await grant({ revokedAt: new Date() });
+    await Resource.updateOne({ _id: logs._id }, { isActive: false, allowedPermissions: ['UPDATE'] });
+
+    expectError(await read({ _id: 'malformed' }), 403, 'INVALID_LEASE');
+    expectError(await read(lease), 403, 'RESOURCE_UNAVAILABLE');
+    await Resource.updateOne({ _id: logs._id }, { isActive: true });
+    expectError(await read(lease), 403, 'PERMISSION_DENIED');
+
+    const stored = await AccessLease.findById(lease._id);
+    assert.equal(stored.usedCount, 0);
+    assert.equal(stored.lastUsedAt, null);
+  });
+
   it('confirms only an owned terminal lease without spending quota or touching configuration', async () => {
     const scope = { resourceId: settings._id, permissions: ['UPDATE'] };
     const now = Date.now();
@@ -344,7 +430,11 @@ describe('Phase 3 authorization engine', () => {
     expectError(await probe(revoked), 403, 'LEASE_REVOKED');
     expectError(await probe(expired), 403, 'LEASE_EXPIRED');
     expectError(await probe(exhausted), 403, 'LEASE_EXHAUSTED');
-    expectError(await probe(revoked, other), 403, 'INVALID_LEASE');
+    const foreign = await probe(revoked, other);
+    const unknown = await probe({ _id: new Types.ObjectId() }, other);
+    expectError(foreign, 403, 'INVALID_LEASE');
+    assert.equal(unknown.status, foreign.status);
+    assert.deepEqual(unknown.body, foreign.body);
     expectError(await probe(revoked, owner, 'system-logs'), 403, 'INVALID_LEASE');
     expectError(await probe(revoked, null), 401);
     for (const lease of [active, revoked, expired, exhausted]) {
@@ -357,17 +447,28 @@ describe('Phase 3 authorization engine', () => {
     assert.equal(await AuditLog.countDocuments({ action: 'RESOURCE_ACCESS_ADMITTED' }), 0);
   });
 
-  it('treats equality at expiry as denied and equality at start as inside the window', async () => {
-    const boundary = new Date();
-    const ends = await grant({ expiresAt: boundary });
-    const starts = await grant({ startsAt: boundary });
-    const rows = await AccessLease.aggregate([
-      { $match: { _id: { $in: [ends._id, starts._id] }, $expr: { $and: validTimeWindow(boundary) } } },
-      { $project: { _id: 1 } },
-    ]);
-    assert.deepEqual(rows.map(({ _id }) => String(_id)), [String(starts._id)]);
-    expectError(await read(ends), 403, 'LEASE_EXPIRED');
-    assert.equal((await AccessLease.findById(ends._id)).usedCount, 0);
+  it('includes the lease start and excludes expiration at millisecond precision', async () => {
+    const startsAt = new Date('2020-01-01T12:00:00.000Z');
+    const expiresAt = new Date('2020-01-01T12:01:00.000Z');
+    const lease = await grant({ startsAt, expiresAt });
+    const boundaries = [
+      ['1 ms before the start', new Date(startsAt.getTime() - 1), 0],
+      ['at the start', startsAt, 1],
+      ['1 ms before expiration', new Date(expiresAt.getTime() - 1), 1],
+      ['at expiration', expiresAt, 0],
+      ['1 ms after expiration', new Date(expiresAt.getTime() + 1), 0],
+    ];
+
+    for (const [label, now, expectedMatches] of boundaries) {
+      const rows = await AccessLease.aggregate([
+        { $match: { _id: lease._id, $expr: { $and: validTimeWindow(now) } } },
+        { $project: { _id: 1 } },
+      ]);
+      assert.equal(rows.length, expectedMatches, label);
+    }
+
+    expectError(await read(lease), 403, 'LEASE_EXPIRED');
+    assert.equal((await AccessLease.findById(lease._id)).usedCount, 0);
   });
 
   it('preserves disjoint concurrent configuration edits and increments the version twice', async () => {

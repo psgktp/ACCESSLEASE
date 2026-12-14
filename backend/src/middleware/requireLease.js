@@ -16,6 +16,10 @@ const DENIALS = {
   LEASE_NOT_STARTED: 'The access lease has not started',
 };
 
+function leaseDenialError(code) {
+  return new AppError(403, code, DENIALS[code]);
+}
+
 function selectLease(req) {
   const header = req.get('x-lease-id');
   const query = req.query.leaseId;
@@ -64,7 +68,7 @@ export function requireLease(resourceKey, permission) {
       const context = { lease, resource, permission };
       if (code) {
         await auditProtected(req, 'RESOURCE_ACCESS_DENIED', 'DENIED', { ...context, reason: code });
-        return next(new AppError(403, code, DENIALS[code]));
+        return next(leaseDenialError(code));
       }
 
       req.leaseAccess = context;
@@ -81,19 +85,19 @@ export function checkTerminalDenial(resourceKey) {
   return async (req, _res, next) => {
     try {
       const { code, leaseId } = selectLease(req);
-      if (code) return next(new AppError(403, code, DENIALS[code]));
+      if (code) return next(leaseDenialError(code));
       const resource = await Resource.findOne({ key: resourceKey }).select('_id');
-      if (!resource) return next(new AppError(403, 'INVALID_LEASE', DENIALS.INVALID_LEASE));
+      if (!resource) return next(leaseDenialError('INVALID_LEASE'));
       const [lease] = await AccessLease.aggregate(leaseSummaryPipeline({
         _id: leaseId, userId: req.user._id, resourceId: resource._id,
       }));
-      if (!lease) return next(new AppError(403, 'INVALID_LEASE', DENIALS.INVALID_LEASE));
+      if (!lease) return next(leaseDenialError('INVALID_LEASE'));
       if (!HISTORICAL_STATES.includes(lease.effectiveState)) {
         return next(new AppError(409, 'LEASE_NOT_TERMINAL', 'The lease is not expired, exhausted, or revoked'));
       }
       const denial = `LEASE_${lease.effectiveState}`;
       await auditProtected(req, 'LEASE_DENIAL_CONFIRMED', 'DENIED', { lease, resource, reason: denial });
-      return next(new AppError(403, denial, DENIALS[denial]));
+      return next(leaseDenialError(denial));
     } catch (err) {
       return next(err);
     }
